@@ -76,6 +76,17 @@ See **[docs/SYNTAX.md](docs/SYNTAX.md)** for the full reference.
 
 `yarn nweeks serve model.nweeks` opens an editor beside a live grid and a line chart. Edit the source on the left; the grid and chart recompute as you type. Toggle the checkbox on any row to plot it. The horizon slider re-renders for any number of weeks. **Save** writes back to the file; **Download** saves a copy. External edits to the file hot-reload.
 
+## VS Code syntax highlighting
+
+`.vscode/extensions/nweeks/` ships a TextMate grammar for `.nweeks` files (row labels, cell prefixes `->`/`=`, quantities, periods, distribution/window/projection functions, temporal offsets). Install it one of two ways:
+
+```bash
+# symlink into your user extensions, then reload VS Code
+ln -s "$PWD/.vscode/extensions/nweeks" ~/.vscode/extensions/nweeks
+```
+
+Or in VS Code: **Cmd/Ctrl-Shift-P → "Developer: Install Extension from Location…"** and pick `.vscode/extensions/nweeks`. Reload the window; `.nweeks` files highlight automatically.
+
 ## Layout
 
 ```

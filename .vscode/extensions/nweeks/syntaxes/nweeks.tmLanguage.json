@@ -1,0 +1,125 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "nweeks",
+  "scopeName": "source.nweeks",
+  "fileTypes": ["nweeks"],
+  "patterns": [
+    { "include": "#section" },
+    { "include": "#comment" },
+    { "include": "#title" },
+    { "include": "#row-label" },
+    { "include": "#expression" }
+  ],
+  "repository": {
+    "section": {
+      "name": "markup.heading.section.nweeks",
+      "match": "^\\s*//\\s*-{2,}.*$"
+    },
+    "comment": {
+      "name": "comment.line.double-slash.nweeks",
+      "match": "//.*$"
+    },
+    "title": {
+      "name": "markup.heading.title.nweeks",
+      "match": "^\\s*#.*$"
+    },
+    "row-label": {
+      "match": "^\\s*([A-Za-z_][^|\\n]*?)\\s*(?=\\|)",
+      "captures": {
+        "1": { "name": "variable.other.row.nweeks" }
+      }
+    },
+    "expression": {
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#pipe" },
+        { "include": "#projection" },
+        { "include": "#formula" },
+        { "include": "#offset" },
+        { "include": "#builtin" },
+        { "include": "#keyword" },
+        { "include": "#function-call" },
+        { "include": "#currency" },
+        { "include": "#percent" },
+        { "include": "#number-period" },
+        { "include": "#period" },
+        { "include": "#number" },
+        { "include": "#operator" }
+      ]
+    },
+    "pipe": {
+      "name": "punctuation.separator.cell.nweeks",
+      "match": "\\|"
+    },
+    "projection": {
+      "name": "keyword.operator.projection.nweeks",
+      "match": "->"
+    },
+    "formula": {
+      "name": "keyword.operator.assignment.nweeks",
+      "match": "(?<=\\|)\\s*="
+    },
+    "offset": {
+      "match": "(\\[)\\s*([+-]?[0-9]+)\\s*(\\])",
+      "captures": {
+        "1": { "name": "punctuation.section.brackets.begin.nweeks" },
+        "2": { "name": "constant.numeric.offset.nweeks" },
+        "3": { "name": "punctuation.section.brackets.end.nweeks" }
+      }
+    },
+    "builtin": {
+      "name": "variable.language.nweeks",
+      "match": "\\b(week|since)\\b"
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "name": "support.function.projection.nweeks",
+          "match": "\\b(grow|linear|hold|ramp)\\b"
+        },
+        {
+          "name": "support.function.distribution.nweeks",
+          "match": "\\b(spread|even|front|atStart|back|atEnd)\\b"
+        },
+        {
+          "name": "support.function.window.nweeks",
+          "match": "\\b(sum|avg|count|lowest|highest|cumulative|prev|delta)\\b"
+        }
+      ]
+    },
+    "function-call": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+      "captures": {
+        "1": { "name": "entity.name.function.nweeks" }
+      }
+    },
+    "currency": {
+      "name": "constant.numeric.currency.nweeks",
+      "match": "\\$[0-9]+(?:\\.[0-9]+)?"
+    },
+    "percent": {
+      "name": "constant.numeric.percent.nweeks",
+      "match": "[0-9]+(?:\\.[0-9]+)?%"
+    },
+    "number-period": {
+      "match": "\\b([0-9]+(?:\\.[0-9]+)?)\\s*(/\\s*)?(day|days|wk|wks|week|weeks|mo|mos|month|months|qtr|quarter|quarters|yr|yrs|year|years)\\b",
+      "captures": {
+        "1": { "name": "constant.numeric.nweeks" },
+        "2": { "name": "keyword.operator.nweeks" },
+        "3": { "name": "support.type.period.nweeks" }
+      }
+    },
+    "period": {
+      "name": "support.type.period.nweeks",
+      "match": "(?<=/)(day|wk|mo|qtr|yr)\\b"
+    },
+    "number": {
+      "name": "constant.numeric.nweeks",
+      "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
+    },
+    "operator": {
+      "name": "keyword.operator.nweeks",
+      "match": "[+\\-*/^=]"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "nweeks-syntax",
+  "displayName": "nweeks Syntax",
+  "description": "Syntax highlighting for .nweeks files",
+  "version": "0.0.1",
+  "publisher": "local",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "nweeks",
+        "aliases": ["nweeks", "NWeeks"],
+        "extensions": [".nweeks"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nweeks",
+        "scopeName": "source.nweeks",
+        "path": "./syntaxes/nweeks.tmLanguage.json"
+      }
+    ]
+  }
+}
