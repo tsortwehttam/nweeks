@@ -1,0 +1,51 @@
+import { RenderedGrid, RenderedRow } from "./Evaluator";
+
+export function fmtNum(n: number, dp = 4): string {
+  if (!Number.isFinite(n)) return "";
+  return String(Math.round(n * 10 ** dp) / 10 ** dp);
+}
+
+export function fmtDisplay(n: number, fmt: RenderedRow["format"]): string {
+  if (!Number.isFinite(n)) return "—";
+  if (fmt === "currency") return `$${fmtNum(n, 2)}`;
+  if (fmt === "percent") return `${fmtNum(n * 100, 2)}%`;
+  return fmtNum(n, 2);
+}
+
+function csvCell(s: string): string {
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function weekHeaders(weeks: number): string[] {
+  return Array.from({ length: weeks }, (_, i) => `W${i}`);
+}
+
+export function toCsv(grid: RenderedGrid): string {
+  const header = ["Row", ...weekHeaders(grid.weeks)];
+  const lines = [header.map(csvCell).join(",")];
+  for (const row of grid.rows) {
+    lines.push([row.name, ...row.values.map((v) => fmtNum(v))].map(csvCell).join(","));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+export function toTable(grid: RenderedGrid): string {
+  const cols = weekHeaders(grid.weeks);
+  const nameW = Math.max(3, ...grid.rows.map((r) => r.name.length));
+  const cells = grid.rows.map((r) => r.values.map((v) => fmtDisplay(v, r.format)));
+  const colW = cols.map((c, i) => Math.max(c.length, ...cells.map((row) => row[i]?.length ?? 0)));
+  const out: string[] = [];
+  let section: string | null = null;
+  const head = `${"Row".padEnd(nameW)}  ${cols.map((c, i) => c.padStart(colW[i])).join("  ")}`;
+  out.push(head);
+  for (let r = 0; r < grid.rows.length; r += 1) {
+    const row = grid.rows[r];
+    if (row.section !== section) {
+      section = row.section;
+      if (section) out.push(`-- ${section} --`);
+    }
+    const vals = cells[r].map((v, i) => v.padStart(colW[i])).join("  ");
+    out.push(`${row.name.padEnd(nameW)}  ${vals}`);
+  }
+  return out.join("\n");
+}

@@ -1,0 +1,257 @@
+import { Result, err, ok } from "./CoreTypings";
+import { Expr, Qty, Row, Sheet } from "./Types";
+import { Period, weeksPer } from "./Periods";
+import { FNS } from "./Functions";
+import { PROJECTION_FORMS, WINDOW_FORMS, DISTRIBUTION_FORMS } from "./Forms";
+
+type Env = {
+  rows: Map<string, Row>;
+  cache: Map<string, number>;
+  stack: Set<string>;
+};
+type Ctx = { w: number; since: number };
+
+function makeEnv(sheet: Sheet): Env {
+  const rows = new Map<string, Row>();
+  for (const r of sheet.rows) rows.set(r.name, r);
+  return { rows, cache: new Map(), stack: new Set() };
+}
+
+function qtyScalar(q: Qty): number {
+  return q.pct ? q.value / 100 : q.value;
+}
+
+// Period-denominated quantities collapse to a weekly flow (1000/mo -> ~230.77),
+// which is what each weekly cell represents.
+function qtyToWeekly(q: Qty): number {
+  return qtyScalar(q) / (q.period ? weeksPer(q.period) : 1);
+}
+
+type Source =
+  | { kind: "empty" }
+  | { kind: "rule"; expr: Expr; origin: number };
+
+// A bare value at week w overrides only that cell. Otherwise the active rule is
+// the most recent formula/projection at or before week w, filling forward.
+function sourceAt(row: Row, w: number): Source {
+  const cells = row.cells;
+  if (w < cells.length && cells[w].kind === "value") {
+    return { kind: "rule", expr: (cells[w] as { expr: Expr }).expr, origin: w };
+  }
+  const lim = Math.min(w, cells.length - 1);
+  for (let j = lim; j >= 0; j -= 1) {
+    const c = cells[j];
+    if (c.kind === "formula" || c.kind === "proj") return { kind: "rule", expr: c.expr, origin: j };
+  }
+  return { kind: "empty" };
+}
+
+function evalCell(env: Env, name: string, w: number): Result<number, string> {
+  if (w < 0) return ok(0);
+  const key = `${name}@${w}`;
+  const cached = env.cache.get(key);
+  if (cached !== undefined) return ok(cached);
+  if (env.stack.has(key)) return err(`cycle detected at '${name}' week ${w}`);
+  const row = env.rows.get(name);
+  if (!row) return err(`unknown row '${name}'`);
+  const src = sourceAt(row, w);
+  env.stack.add(key);
+  const r: Result<number, string> = src.kind === "empty" ? ok(0) : evalExpr(env, src.expr, { w, since: w - src.origin });
+  env.stack.delete(key);
+  if (!r.ok) return r;
+  env.cache.set(key, r.value);
+  return ok(r.value);
+}
+
+type PeriodValue = { value: number; period: Period | null };
+type Pattern = "spread" | "front" | "back";
+
+function readQty(e: Expr): Result<Qty, string> {
+  if (e.kind === "qty") return ok(e.qty);
+  if (e.kind === "neg" && e.expr.kind === "qty") return ok({ ...e.expr.qty, value: -e.expr.qty.value });
+  return err("projection arguments must be plain quantities (e.g. 1000/mo, +5%/mo, 20mo)");
+}
+
+// Primitives produce a value in their own cadence; how it lands on weeks is the
+// distribution's job (default spread). `period` is the cadence to distribute by.
+function projPeriodValue(name: string, args: Expr[], since: number): Result<PeriodValue, string> {
+  if (name === "hold") {
+    if (args.length !== 1) return err("hold(value) takes one argument");
+    const q = readQty(args[0]);
+    if (!q.ok) return q;
+    return ok({ value: qtyScalar(q.value), period: q.value.period });
+  }
+  if (args.length < 2 || args.length > 3) return err(`${name}(start, rate, until?) takes 2-3 arguments`);
+  const start = readQty(args[0]);
+  if (!start.ok) return start;
+  const rate = readQty(args[1]);
+  if (!rate.ok) return rate;
+  let until: Qty | null = null;
+  if (args.length === 3) {
+    const u = readQty(args[2]);
+    if (!u.ok) return u;
+    until = u.value;
+  }
+  const base = qtyScalar(start.value);
+  const r = qtyScalar(rate.value);
+  const cadence: Period = rate.value.period ?? start.value.period ?? "mo";
+  const stepW = weeksPer(cadence);
+  let steps = since / stepW;
+  if (until) {
+    const untilSteps = until.period ? (until.value * weeksPer(until.period)) / stepW : until.value;
+    steps = Math.min(steps, untilSteps);
+  }
+  const grow = name === "linear" ? false : name === "grow" ? true : rate.value.pct;
+  const value = grow ? base * (1 + r) ** steps : base + r * steps;
+  return ok({ value, period: start.value.period });
+}
+
+function isPeriodStart(w: number, wpm: number): boolean {
+  const m = Math.round(w / wpm);
+  for (const c of [m - 1, m, m + 1]) if (c >= 0 && Math.round(c * wpm) === w) return true;
+  return false;
+}
+
+function isPeriodEnd(w: number, wpm: number): boolean {
+  const m = Math.round((w + 1) / wpm);
+  for (const c of [m - 1, m, m + 1]) if (c >= 1 && Math.round(c * wpm) === w + 1) return true;
+  return false;
+}
+
+function distribute(pattern: Pattern, pv: PeriodValue, w: number): number {
+  if (pv.period === null) return pv.value;
+  const wpm = weeksPer(pv.period);
+  if (pattern === "spread" || wpm <= 1) return pv.value / wpm;
+  if (pattern === "front") return isPeriodStart(w, wpm) ? pv.value : 0;
+  return isPeriodEnd(w, wpm) ? pv.value : 0;
+}
+
+// The thing being distributed: a bare period quantity or a projection primitive
+// (kept at period scale). Anything else collapses to a period-less weekly value.
+function evalPeriodValue(env: Env, expr: Expr, ctx: Ctx): Result<PeriodValue, string> {
+  if (expr.kind === "qty") return ok({ value: qtyScalar(expr.qty), period: expr.qty.period });
+  if (expr.kind === "call" && PROJECTION_FORMS.has(expr.name)) return projPeriodValue(expr.name, expr.args, ctx.since);
+  const n = evalExpr(env, expr, ctx);
+  if (!n.ok) return n;
+  return ok({ value: n.value, period: null });
+}
+
+function evalWindow(env: Env, name: string, args: Expr[], ctx: Ctx): Result<number, string> {
+  if (args.length === 0 || args[0].kind !== "ref") {
+    return err(`${name}(...) expects a row reference as its first argument`);
+  }
+  const ref = args[0];
+  const base = ctx.w + ref.offset;
+  const nums: number[] = [];
+  for (let i = 1; i < args.length; i += 1) {
+    const n = evalExpr(env, args[i], ctx);
+    if (!n.ok) return n;
+    nums.push(Math.round(n.value));
+  }
+  if (name === "prev") {
+    const k = nums[0] ?? 1;
+    return evalCell(env, ref.name, base - k);
+  }
+  if (name === "delta") {
+    const cur = evalCell(env, ref.name, base);
+    if (!cur.ok) return cur;
+    const prev = evalCell(env, ref.name, base - 1);
+    if (!prev.ok) return prev;
+    return ok(cur.value - prev.value);
+  }
+  let lo = 0;
+  let hi = ctx.w;
+  if (name !== "cumulative" && nums.length >= 1) {
+    lo = base + nums[0];
+    hi = base + (nums[1] ?? 0);
+  }
+  lo = Math.max(0, lo);
+  if (hi < lo) return ok(0);
+  const vals: number[] = [];
+  for (let w = lo; w <= hi; w += 1) {
+    const v = evalCell(env, ref.name, w);
+    if (!v.ok) return v;
+    vals.push(v.value);
+  }
+  if (name === "count") return ok(vals.length);
+  if (name === "lowest") return ok(Math.min(...vals));
+  if (name === "highest") return ok(Math.max(...vals));
+  const total = vals.reduce((a, b) => a + b, 0);
+  if (name === "avg") return ok(vals.length ? total / vals.length : 0);
+  return ok(total);
+}
+
+function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<number, string> {
+  if (expr.kind === "qty") return ok(qtyToWeekly(expr.qty));
+  if (expr.kind === "builtin") return ok(expr.name === "week" ? ctx.w : ctx.since);
+  if (expr.kind === "ref") return evalCell(env, expr.name, ctx.w + expr.offset);
+  if (expr.kind === "neg") {
+    const r = evalExpr(env, expr.expr, ctx);
+    return r.ok ? ok(-r.value) : r;
+  }
+  if (expr.kind === "op") {
+    const l = evalExpr(env, expr.left, ctx);
+    if (!l.ok) return l;
+    const r = evalExpr(env, expr.right, ctx);
+    if (!r.ok) return r;
+    const a = l.value;
+    const b = r.value;
+    if (expr.op === "+") return ok(a + b);
+    if (expr.op === "-") return ok(a - b);
+    if (expr.op === "*") return ok(a * b);
+    if (expr.op === "^") return ok(a ** b);
+    return ok(a / b);
+  }
+  if (DISTRIBUTION_FORMS.has(expr.name)) {
+    if (expr.args.length !== 1) return err(`${expr.name}(x) takes one argument`);
+    const pv = evalPeriodValue(env, expr.args[0], ctx);
+    if (!pv.ok) return pv;
+    const pat: Pattern =
+      expr.name === "front" || expr.name === "atStart" ? "front" : expr.name === "back" || expr.name === "atEnd" ? "back" : "spread";
+    return ok(distribute(pat, pv.value, ctx.w));
+  }
+  if (PROJECTION_FORMS.has(expr.name)) {
+    const pv = projPeriodValue(expr.name, expr.args, ctx.since);
+    if (!pv.ok) return pv;
+    return ok(distribute("spread", pv.value, ctx.w));
+  }
+  if (WINDOW_FORMS.has(expr.name)) return evalWindow(env, expr.name, expr.args, ctx);
+  const fn = FNS[expr.name];
+  if (!fn) return err(`unknown function '${expr.name}'`);
+  const argv: number[] = [];
+  for (const a of expr.args) {
+    const r = evalExpr(env, a, ctx);
+    if (!r.ok) return r;
+    argv.push(r.value);
+  }
+  return ok(fn(argv));
+}
+
+export type RenderedRow = {
+  name: string;
+  section: string | null;
+  format: Row["format"];
+  chart: boolean;
+  values: number[];
+};
+
+export type RenderedGrid = {
+  title: string | null;
+  weeks: number;
+  rows: RenderedRow[];
+};
+
+export function renderGrid(sheet: Sheet, weeks: number): Result<RenderedGrid, string> {
+  const env = makeEnv(sheet);
+  const rows: RenderedRow[] = [];
+  for (const row of sheet.rows) {
+    const values: number[] = [];
+    for (let w = 0; w < weeks; w += 1) {
+      const v = evalCell(env, row.name, w);
+      if (!v.ok) return err(`in row '${row.name}' week ${w}: ${v.error}`);
+      values.push(v.value);
+    }
+    rows.push({ name: row.name, section: row.section, format: row.format, chart: row.chart, values });
+  }
+  return ok({ title: sheet.title, weeks, rows });
+}

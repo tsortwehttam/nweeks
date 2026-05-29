@@ -1,0 +1,266 @@
+import { Result, err, ok } from "./CoreTypings";
+import { Expr, Qty } from "./Types";
+import { resolvePeriod } from "./Periods";
+
+type OpCh = "+" | "-" | "*" | "/" | "^" | "(" | ")" | "," | "[" | "]" | "$" | "%";
+type Tok =
+  | { kind: "num"; value: number; pos: number }
+  | { kind: "word"; value: string; pos: number }
+  | { kind: "op"; value: OpCh; pos: number };
+
+const OPS = new Set<string>(["+", "-", "*", "/", "^", "(", ")", ",", "[", "]", "$", "%"]);
+export const BUILTINS = new Set(["week", "since"]);
+// `per` is meaningful only inside a quantity (`1000 per mo`); elsewhere it is an
+// ordinary word so row names like "COGS per Unit" resolve.
+const STOP_WORDS = new Set<string>();
+
+export type ExprCtx = { names: Set<string> };
+
+function lex(src: string): Result<Tok[], string> {
+  const out: Tok[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (/\s/.test(c)) {
+      i += 1;
+      continue;
+    }
+    if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(src[i + 1] ?? ""))) {
+      const m = src.slice(i).match(/^[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?|^\.[0-9]+([eE][+-]?[0-9]+)?/);
+      if (!m) return err(`bad number at ${i}`);
+      out.push({ kind: "num", value: Number(m[0]), pos: i });
+      i += m[0].length;
+      continue;
+    }
+    if (OPS.has(c)) {
+      out.push({ kind: "op", value: c as OpCh, pos: i });
+      i += 1;
+      continue;
+    }
+    if (c === "_" || /[A-Za-z]/.test(c)) {
+      const m = src.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/);
+      if (!m) return err(`bad word at ${i}`);
+      out.push({ kind: "word", value: m[0], pos: i });
+      i += m[0].length;
+      continue;
+    }
+    return err(`unexpected '${c}' at ${i}`);
+  }
+  return ok(out);
+}
+
+type Cursor = { toks: Tok[]; i: number };
+
+function peek(c: Cursor, n = 0): Tok | null {
+  return c.toks[c.i + n] ?? null;
+}
+function take(c: Cursor): Tok | null {
+  const t = c.toks[c.i] ?? null;
+  if (t) c.i += 1;
+  return t;
+}
+function isOp(t: Tok | null, v: OpCh): boolean {
+  return !!t && t.kind === "op" && t.value === v;
+}
+
+function parseQty(c: Cursor): Result<Qty, string> {
+  let currency = false;
+  if (isOp(peek(c), "$")) {
+    currency = true;
+    take(c);
+  }
+  const n = peek(c);
+  if (!n || n.kind !== "num") return err(`expected number at ${n?.pos ?? "EOF"}`);
+  take(c);
+  let pct = false;
+  if (isOp(peek(c), "%")) {
+    pct = true;
+    take(c);
+  }
+  let period: Qty["period"] = null;
+  const nx = peek(c);
+  // `5%/mo` or `1000 per mo`: divisor word must be a known period, else the
+  // `/` is left for the expression parser as a division operator.
+  if ((isOp(nx, "/") || (nx?.kind === "word" && nx.value === "per")) && peek(c, 1)?.kind === "word") {
+    const p = resolvePeriod((peek(c, 1) as Tok & { value: string }).value);
+    if (p) {
+      take(c);
+      take(c);
+      period = p;
+    }
+  } else if (nx?.kind === "word") {
+    // `20mo` / `20 mo`: a bare period word right after the number.
+    const p = resolvePeriod(nx.value);
+    if (p) {
+      take(c);
+      period = p;
+    }
+  }
+  return ok({ value: n.value, period, pct, currency });
+}
+
+function collectWords(c: Cursor): string[] {
+  const words: string[] = [];
+  while (true) {
+    const t = peek(c);
+    if (!t || t.kind !== "word") break;
+    if (STOP_WORDS.has(t.value)) break;
+    words.push(t.value);
+    take(c);
+  }
+  return words;
+}
+
+function parseRef(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
+  const startI = c.i;
+  const words = collectWords(c);
+  if (words.length === 0) return err(`expected identifier at ${peek(c)?.pos ?? "EOF"}`);
+  if (words.length === 1 && BUILTINS.has(words[0])) {
+    c.i = startI + 1;
+    return ok({ kind: "builtin", name: words[0] as "week" | "since" });
+  }
+  for (let n = words.length; n > 0; n -= 1) {
+    const candidate = words.slice(0, n).join(" ");
+    if (ctx.names.has(candidate)) {
+      c.i = startI + n;
+      return parseOffset(c, candidate);
+    }
+  }
+  c.i = startI;
+  return err(`unknown row '${words.join(" ")}'`);
+}
+
+function parseOffset(c: Cursor, name: string): Result<Expr, string> {
+  if (!isOp(peek(c), "[")) return ok({ kind: "ref", name, offset: 0 });
+  take(c);
+  let sign = 1;
+  if (isOp(peek(c), "-")) {
+    sign = -1;
+    take(c);
+  } else if (isOp(peek(c), "+")) {
+    take(c);
+  }
+  const n = peek(c);
+  if (!n || n.kind !== "num") return err(`expected week offset after '[' at ${n?.pos ?? "EOF"}`);
+  take(c);
+  if (!isOp(peek(c), "]")) return err(`expected ']' at ${peek(c)?.pos ?? "EOF"}`);
+  take(c);
+  return ok({ kind: "ref", name, offset: sign * n.value });
+}
+
+function parseCallArgs(c: Cursor, ctx: ExprCtx): Result<Expr[], string> {
+  take(c);
+  const args: Expr[] = [];
+  if (isOp(peek(c), ")")) {
+    take(c);
+    return ok(args);
+  }
+  while (true) {
+    const a = parseAddSub(c, ctx);
+    if (!a.ok) return a;
+    args.push(a.value);
+    const nx = peek(c);
+    if (isOp(nx, ",")) {
+      take(c);
+      continue;
+    }
+    if (isOp(nx, ")")) {
+      take(c);
+      return ok(args);
+    }
+    return err(`expected ',' or ')' at ${nx?.pos ?? "EOF"}`);
+  }
+}
+
+function parseFactor(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
+  const t = peek(c);
+  if (!t) return err("unexpected end of expression");
+  if (isOp(t, "+")) {
+    take(c);
+    return parseUnary(c, ctx);
+  }
+  if (isOp(t, "(")) {
+    take(c);
+    const inner = parseAddSub(c, ctx);
+    if (!inner.ok) return inner;
+    if (!isOp(peek(c), ")")) return err(`expected ')' at ${peek(c)?.pos ?? "EOF"}`);
+    take(c);
+    return ok(inner.value);
+  }
+  if (t.kind === "num" || isOp(t, "$")) {
+    const q = parseQty(c);
+    if (!q.ok) return q;
+    return ok({ kind: "qty", qty: q.value });
+  }
+  if (t.kind === "word") {
+    if (isOp(peek(c, 1), "(")) {
+      const name = t.value;
+      take(c);
+      const args = parseCallArgs(c, ctx);
+      if (!args.ok) return args;
+      return ok({ kind: "call", name, args: args.value });
+    }
+    return parseRef(c, ctx);
+  }
+  return err(`unexpected token at ${t.pos}`);
+}
+
+function parseUnary(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
+  if (isOp(peek(c), "-")) {
+    take(c);
+    const r = parseUnary(c, ctx);
+    if (!r.ok) return r;
+    if (r.value.kind === "qty") {
+      return ok({ kind: "qty", qty: { ...r.value.qty, value: -r.value.qty.value } });
+    }
+    return ok({ kind: "neg", expr: r.value });
+  }
+  return parseFactor(c, ctx);
+}
+
+function parsePow(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
+  const base = parseUnary(c, ctx);
+  if (!base.ok) return base;
+  if (!isOp(peek(c), "^")) return base;
+  take(c);
+  const exp = parsePow(c, ctx);
+  if (!exp.ok) return exp;
+  return ok({ kind: "op", op: "^", left: base.value, right: exp.value });
+}
+
+function parseMulDiv(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
+  const first = parsePow(c, ctx);
+  if (!first.ok) return first;
+  let left = first.value;
+  while (isOp(peek(c), "*") || isOp(peek(c), "/")) {
+    const op = (take(c) as Tok).value as "*" | "/";
+    const right = parsePow(c, ctx);
+    if (!right.ok) return right;
+    left = { kind: "op", op, left, right: right.value };
+  }
+  return ok(left);
+}
+
+function parseAddSub(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
+  const first = parseMulDiv(c, ctx);
+  if (!first.ok) return first;
+  let left = first.value;
+  while (isOp(peek(c), "+") || isOp(peek(c), "-")) {
+    const op = (take(c) as Tok).value as "+" | "-";
+    const right = parseMulDiv(c, ctx);
+    if (!right.ok) return right;
+    left = { kind: "op", op, left, right: right.value };
+  }
+  return ok(left);
+}
+
+export function parseExpr(src: string, ctx: ExprCtx): Result<Expr, string> {
+  const lx = lex(src);
+  if (!lx.ok) return lx;
+  if (lx.value.length === 0) return err("empty expression");
+  const c: Cursor = { toks: lx.value, i: 0 };
+  const e = parseAddSub(c, ctx);
+  if (!e.ok) return e;
+  if (c.i < c.toks.length) return err(`unexpected token at ${c.toks[c.i].pos}`);
+  return e;
+}

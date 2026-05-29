@@ -1,0 +1,16 @@
+# Superoot — 13-Week Cashflow (sample)
+
+// --- Demand ---
+Units Sold      | -> grow(1000/mo, +5%/mo, 20mo)
+Unit Price      | -> hold($2.50)
+Gross Revenue   | = Units Sold * Unit Price
+
+// --- Costs ---
+COGS per Unit   | -> hold($0.95)
+COGS            | = Units Sold * COGS per Unit
+Opex            | -> hold($12000/mo)
+Net Flow        | = Gross Revenue - COGS - Opex
+
+// --- Cash ---
+Ending Cash     | = 50000 + Net Flow | -> Ending Cash[-1] + Net Flow
+Cumulative Flow | = cumulative(Net Flow)
