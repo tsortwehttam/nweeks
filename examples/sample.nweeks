@@ -1,16 +1,20 @@
-# Superoot — 13-Week Cashflow (sample)
+# Cashflow Example
 
 // --- Demand ---
-Units Sold      | -> grow(1000/mo, +5%/mo, 20mo)
-Unit Price      | -> hold($2.50)
-Gross Revenue   | = Units Sold * Unit Price
+Base Demand     | = grow(1000/mo, +5%/mo, 20mo)
+Demand Wobble   | = 1 + 0.18 * randn(week + 11)
+*Units Sold     | = max(0, Base Demand * Demand Wobble)
+Unit Price      | = hold($2.50)
+Price Drift     | = rand(week + 23, -0.04, 0.06)
+Effective Price | = Unit Price * (1 + Price Drift)
+*Gross Revenue  {line: seagreen, weight: 3}        | = Units Sold * Effective Price
 
 // --- Costs ---
-COGS per Unit   | -> hold($0.95)
+COGS per Unit   | = hold($0.95)
 COGS            | = Units Sold * COGS per Unit
-Opex            | -> hold($12000/mo)
-Net Flow        | = Gross Revenue - COGS - Opex
+Opex            | = hold($12000/mo)
+Net Flow        {fg: value<0 ? crimson : seagreen}  | = Gross Revenue - COGS - Opex
 
 // --- Cash ---
-Ending Cash     | = 50000 + Net Flow | -> Ending Cash[-1] + Net Flow
-Cumulative Flow | = cumulative(Net Flow)
+Ending Cash     {bg: mix(white, seagreen, value/200k), line: teal}  | = 50000 + Net Flow | = Ending Cash[-1] + Net Flow
+Cumulative Flow {line: slateblue}                    | = cumulative(Net Flow)

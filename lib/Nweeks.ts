@@ -2,10 +2,12 @@ import { Result, err, ok } from "./CoreTypings";
 import { parseSheet } from "./SheetParser";
 import { renderGrid, RenderedGrid } from "./Evaluator";
 
-export { parseSheet } from "./SheetParser";
+export { parseSheet, classifyCell } from "./SheetParser";
+export { BUILTINS } from "./ExprParser";
+export type { ExprCtx } from "./ExprParser";
 export { renderGrid } from "./Evaluator";
 export type { RenderedGrid, RenderedRow } from "./Evaluator";
-export { toCsv, toTable, fmtDisplay, fmtNum } from "./Render";
+export { toCsv, toTable, toSource, fmtDisplay, fmtNum } from "./Render";
 export type { Sheet, Row, Cell, Expr, Qty } from "./Types";
 
 export const DEFAULT_WEEKS = 13;

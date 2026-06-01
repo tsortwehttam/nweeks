@@ -1,15 +1,18 @@
 import { Result, err, ok } from "./CoreTypings";
-import { Cell, Expr, Qty, Row, RowFormat, Sheet } from "./Types";
+import { Cell, Expr, Qty, Row, RowFormat, Sheet, Style } from "./Types";
 import { parseExpr, ExprCtx, BUILTINS } from "./ExprParser";
 import { PROJECTION_FORMS, DISTRIBUTION_FORMS } from "./Forms";
 
 const SECTION_RE = /^\/\/\s*-{2,}\s*(.+?)\s*-*\s*$/;
+const STYLE_RE = /^(.*?)\s*\{([\s\S]*)\}\s*$/;
+const STYLE_KEYS = new Set(["fg", "bg", "line", "weight"]);
+const EMPTY_STYLE: Style = { fg: null, bg: null, line: null, weight: null, accent: null };
 
 function collapse(s: string): string {
   return s.trim().replace(/\s+/g, " ");
 }
 
-type RawRow = { name: string; cells: string[]; section: string | null };
+type RawRow = { name: string; chart: boolean; style: string | null; cells: string[]; section: string | null };
 
 function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
   const raws: RawRow[] = [];
@@ -28,20 +31,56 @@ function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
       continue;
     }
     const parts = line.split("|");
-    const name = collapse(parts[0]);
+    let head = parts[0].trim();
+    // A leading `*` marks the row as plotted on the chart by default.
+    const chart = head.startsWith("*");
+    if (chart) head = head.slice(1).trim();
+    const sm = head.match(STYLE_RE);
+    const name = collapse(sm ? sm[1] : head);
     if (!name) continue;
-    raws.push({ name, cells: parts.slice(1).map((c) => c.trim()), section });
+    raws.push({ name, chart, style: sm ? sm[2].trim() : null, cells: parts.slice(1).map((c) => c.trim()), section });
   }
   return { title, raws };
 }
 
-function classifyCell(raw: string, ctx: ExprCtx): Result<Cell, string> {
-  if (!raw) return ok({ kind: "empty" });
-  if (raw.startsWith("->")) {
-    const e = parseExpr(raw.slice(2), ctx);
-    if (!e.ok) return e;
-    return ok({ kind: "proj", expr: e.value, raw });
+// Split a style body on top-level commas, ignoring commas nested in () [] {}.
+function splitTop(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s[i];
+    if (c === "(" || c === "[" || c === "{") depth += 1;
+    else if (c === ")" || c === "]" || c === "}") depth -= 1;
+    else if (c === "," && depth === 0) {
+      out.push(s.slice(start, i));
+      start = i + 1;
+    }
   }
+  out.push(s.slice(start));
+  return out.map((p) => p.trim()).filter(Boolean);
+}
+
+function parseStyle(src: string, ctx: ExprCtx): Result<Style, string> {
+  const style: Style = { ...EMPTY_STYLE };
+  for (const piece of splitTop(src)) {
+    const colon = piece.indexOf(":");
+    const key = colon >= 0 ? piece.slice(0, colon).trim() : "";
+    if (STYLE_KEYS.has(key)) {
+      const e = parseExpr(piece.slice(colon + 1), ctx);
+      if (!e.ok) return e;
+      style[key as "fg" | "bg" | "line" | "weight"] = e.value;
+      continue;
+    }
+    const e = parseExpr(piece, ctx);
+    if (!e.ok) return e;
+    style.accent = e.value;
+  }
+  return ok(style);
+}
+
+export function classifyCell(raw: string, ctx: ExprCtx): Result<Cell, string> {
+  if (!raw) return ok({ kind: "empty" });
   if (raw.startsWith("=")) {
     const e = parseExpr(raw.slice(1), ctx);
     if (!e.ok) return e;
@@ -99,12 +138,16 @@ export function parseSheet(src: string): Result<Sheet, string> {
       if (!cell.ok) return err(`in row '${r.name}' week ${i}: ${cell.error}`);
       cells.push(cell.value);
     }
+    const style = r.style ? parseStyle(r.style, ctx) : ok(EMPTY_STYLE);
+    if (!style.ok) return err(`in row '${r.name}' style: ${style.error}`);
     rows.push({
       name: r.name,
       cells,
       section: r.section,
       format: inferFormat(cells),
-      chart: true,
+      chart: r.chart,
+      style: style.value,
+      styleSrc: r.style,
     });
   }
   return ok({ title, rows });

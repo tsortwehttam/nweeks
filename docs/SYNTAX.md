@@ -9,8 +9,10 @@ An `.nweeks` file is a UTF-8 text grid. Lines are one of: a comment, a section h
 
 // --- section name ---     (groups following rows in the table / UI)
 
-Row Label | cell | cell | cell ...
+Row Label {style} | cell | cell | cell ...
 ```
+
+The `{style}` block on a row is optional — see [Styling](#styling). A leading `*` on the label marks the row to be **plotted on the chart by default** (`*Gross Revenue | …`).
 
 ## The grid
 
@@ -25,13 +27,12 @@ Row Label | cell | cell | cell ...
 |--------|------|---------------|
 | *(none)* | **value** | overrides that single week only |
 | `=` | **formula** | a rule, recomputed every week, fills forward |
-| `->` | **projection** | a rule with time-evolution (`grow`, `front`, …), fills forward |
 
-Left to right, a formula or projection sets the **active rule** from its column onward. A later rule supersedes it. A bare value paints one cell and leaves the active rule intact for surrounding weeks. An empty cell inherits the active rule (or 0 if there is none yet).
+Left to right, a formula sets the **active rule** from its column onward. A later rule supersedes it. A bare value paints one cell and leaves the active rule intact for surrounding weeks. An empty cell inherits the active rule (or 0 if there is none yet). Formulas cover everything from cross-row math (`= A * B`) to time-evolving projections (`= grow(...)`, `= front(...)`).
 
 ```
-Headcount | -> hold(8) | | | 10 | -> hold(12)
-//           wk0..2 = 8   wk3 = 10 (override)  wk4+ = 12
+Headcount | = hold(8) | | | 10 | = hold(12)
+//          wk0..2 = 8   wk3 = 10 (override)  wk4+ = 12
 ```
 
 ## Quantities
@@ -40,6 +41,7 @@ A number, optionally decorated:
 
 - currency: `$1000`
 - percent: `5%` → `0.05`
+- magnitude: `100k`, `1.5m`, `2bn` (×10³, ×10⁶, ×10⁹). The whole suffix must match, so `5mo` stays 5 **months**.
 - cadence: `1000/mo`, `1000 per mo`, `20mo` (a bare period suffix). Units: `day`, `wk`, `mo`, `qtr`, `yr` (with aliases like `week`, `month`, `quarter`, `year`, `d`, `w`, `q`, `y`).
 
 A year is 52 weeks, so a month is `52/12 ≈ 4.333` weeks. **Cadenced quantities collapse to a weekly flow**, e.g. `1000/mo → 1000 ÷ (52/12) ≈ 230.77` per week.
@@ -57,16 +59,16 @@ How a cadenced amount lands across the weeks of its period:
 `x` is a cadenced quantity or a projection primitive:
 
 ```
--> front($6500/mo)                  # $6500 on the first week of each month
--> back($120000/yr)                 # once a year, last week
--> front(grow(1000/mo, +5%/mo))     # a growing monthly cost, landed as a lump
+= front($6500/mo)                  # $6500 on the first week of each month
+= back($120000/yr)                 # once a year, last week
+= front(grow(1000/mo, +5%/mo))     # a growing monthly cost, landed as a lump
 ```
 
 Period boundaries align to the **absolute** week grid (so every monthly row lands on the same weeks). Cadences finer than a week always spread.
 
 ## Formulas
 
-Expressions support `+ - * / ^`, parentheses, and unary `-`.
+Expressions support `+ - * / ^`, parentheses, and unary `-`. Comparisons `< > <= >= == !=` yield `1`/`0`, and a ternary `test ? a : b` picks a branch — both are sugar over the `lt`/`gt`/… and `cond` functions, so `value < 0 ? red : green` and `cond(lt(value,0), red, green)` are equivalent.
 
 ### References
 
@@ -78,12 +80,17 @@ Expressions support `+ - * / ^`, parentheses, and unary `-`.
 
 - `week` — the current week index (0-based)
 - `since` — weeks elapsed since the active projection began (0 inside a one-off formula/value)
+- `value` — the current cell's computed number; available **only** in style expressions (see [Styling](#styling))
 
 ## Functions
 
 ### Scalar
 
 `min max clamp(x,lo,hi) round(x,dp?) floor ceil abs sign sqrt exp pow(a,b) log(x,base?) mod(a,b)` and comparisons `eq neq gt gte lt lte not`. Conditionals: `cond(test, value, test, value, …, default?)` returns the first value whose test is non-zero.
+
+### Seeded randomness
+
+`random(seed)` → `[0,1)`, `rand(seed, lo?, hi?)` → `[lo,hi)`, `randn(seed, mean?, sd?)` → normal. Pure hashes of the seed — no global state, so the same seed always yields the same value and a model renders identically every run. Seed with `week` for per-week fluctuation and shift the seed for an independent series: `= 1 + 0.18 * randn(week + 11)`.
 
 ### Window aggregations
 
@@ -113,6 +120,39 @@ With no bounds, `sum`/`avg`/`count`/`lowest`/`highest` use the cumulative window
 - `start` may be cadenced (`1000/mo`); the result distributes accordingly (default `spread`).
 - `rate`/`slope` carry the cadence that defines a "step" (`+5%/mo` → monthly steps); default is monthly.
 - `until` is a duration (`20mo`) or a bare step count; the value **levels off** after it. Omit to evolve forever.
+
+## Styling
+
+A `{…}` block after a row label colors that row. Channels are **expressions**, so
+styling is static or value-driven with one mechanism — a plain color is just a
+constant expression.
+
+| Channel | Scope | Meaning |
+|---------|-------|---------|
+| `fg` | per cell | cell text color |
+| `bg` | per cell | cell background color |
+| `line` | per row | chart line color |
+| `weight` | per row | chart line thickness |
+| *(bare token)* | per row | **accent** — backfills any unset channel (`fg`/`line` = accent, `bg` = a faint tint) |
+
+```
+Net Flow    {fg: value<0 ? crimson : seagreen}      | = Gross Revenue - Costs
+Ending Cash {bg: mix(white, seagreen, value/200k)}  | = 50000 + Net Flow
+Gross Rev   {line: seagreen, weight: 3}             | = Units Sold * Price
+Revenue     {teal}                                  | = ...   # accent
+```
+
+Channels are comma-separated. `fg`/`bg` evaluate per cell with `value` (and any
+row reference) in scope; `line`/`weight` evaluate once. The original `{…}` text is
+preserved across edits.
+
+### Colors
+
+- **Literals**: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or any [CSS color name](https://developer.mozilla.org/en-US/docs/Web/CSS/named-color) (`crimson`, `seagreen`, `rebeccapurple`).
+- **`rgb(r, g, b, a?)`** / **`hsl(h, s, l)`** — build a color from components (rgb 0–255, hue in degrees, s/l 0–1).
+- **`mix(a, b, t)`** — blend two colors, `t` from 0 (all `a`) to 1 (all `b`).
+- **`shade(c, t)`** — `t > 0` lightens toward white, `t < 0` darkens toward black.
+- **`alpha(c, a)`** — set opacity (0–1).
 
 ## CLI
 

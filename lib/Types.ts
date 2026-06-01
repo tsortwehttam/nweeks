@@ -11,10 +11,26 @@ export const QtySchema = z.object({
 });
 export type Qty = z.infer<typeof QtySchema>;
 
+export const ColorSchema = z.object({
+  r: z.number(),
+  g: z.number(),
+  b: z.number(),
+  a: z.number(),
+});
+export type Color = z.infer<typeof ColorSchema>;
+
+// Expressions evaluate to a number or a color; arithmetic is numeric, color
+// literals/funcs and chosen `cond` branches carry colors through.
+export type Value = number | Color;
+
+export const BUILTIN_NAMES = ["week", "since", "value"] as const;
+export type BuiltinName = (typeof BUILTIN_NAMES)[number];
+
 export type Expr =
   | { kind: "qty"; qty: Qty }
+  | { kind: "color"; color: Color }
   | { kind: "ref"; name: string; offset: number }
-  | { kind: "builtin"; name: "week" | "since" }
+  | { kind: "builtin"; name: BuiltinName }
   | { kind: "neg"; expr: Expr }
   | { kind: "op"; op: "+" | "-" | "*" | "/" | "^"; left: Expr; right: Expr }
   | { kind: "call"; name: string; args: Expr[] };
@@ -22,8 +38,9 @@ export type Expr =
 export const ExprSchema: z.ZodType<Expr> = z.lazy(() =>
   z.union([
     z.object({ kind: z.literal("qty"), qty: QtySchema }),
+    z.object({ kind: z.literal("color"), color: ColorSchema }),
     z.object({ kind: z.literal("ref"), name: z.string(), offset: z.number() }),
-    z.object({ kind: z.literal("builtin"), name: z.enum(["week", "since"]) }),
+    z.object({ kind: z.literal("builtin"), name: z.enum(BUILTIN_NAMES) }),
     z.object({ kind: z.literal("neg"), expr: ExprSchema }),
     z.object({
       kind: z.literal("op"),
@@ -35,18 +52,29 @@ export const ExprSchema: z.ZodType<Expr> = z.lazy(() =>
   ]),
 );
 
-// value = single-cell override; formula (`=`) and proj (`->`) are rules that
-// fill forward until a later rule supersedes them.
+// value = single-cell override; formula (`=`) is a rule that fills forward
+// until a later rule supersedes it.
 export const CellSchema = z.union([
   z.object({ kind: z.literal("empty") }),
   z.object({ kind: z.literal("value"), expr: ExprSchema, raw: z.string() }),
   z.object({ kind: z.literal("formula"), expr: ExprSchema, raw: z.string() }),
-  z.object({ kind: z.literal("proj"), expr: ExprSchema, raw: z.string() }),
 ]);
 export type Cell = z.infer<typeof CellSchema>;
 
 export const RowFormatSchema = z.enum(["number", "currency", "percent"]);
 export type RowFormat = z.infer<typeof RowFormatSchema>;
+
+// Each channel is an optional expression; `fg`/`bg` evaluate per cell (with
+// `value` in scope), `line`/`weight` once per row. `accent` (a bare color)
+// backfills any unset channel.
+export const StyleSchema = z.object({
+  fg: ExprSchema.nullable(),
+  bg: ExprSchema.nullable(),
+  line: ExprSchema.nullable(),
+  weight: ExprSchema.nullable(),
+  accent: ExprSchema.nullable(),
+});
+export type Style = z.infer<typeof StyleSchema>;
 
 export const RowSchema = z.object({
   name: z.string(),
@@ -54,6 +82,8 @@ export const RowSchema = z.object({
   section: z.string().nullable(),
   format: RowFormatSchema,
   chart: z.boolean(),
+  style: StyleSchema,
+  styleSrc: z.string().nullable(),
 });
 export type Row = z.infer<typeof RowSchema>;
 

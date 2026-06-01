@@ -33,7 +33,6 @@
       "patterns": [
         { "include": "#comment" },
         { "include": "#pipe" },
-        { "include": "#projection" },
         { "include": "#formula" },
         { "include": "#offset" },
         { "include": "#builtin" },
@@ -50,10 +49,6 @@
     "pipe": {
       "name": "punctuation.separator.cell.nweeks",
       "match": "\\|"
-    },
-    "projection": {
-      "name": "keyword.operator.projection.nweeks",
-      "match": "->"
     },
     "formula": {
       "name": "keyword.operator.assignment.nweeks",

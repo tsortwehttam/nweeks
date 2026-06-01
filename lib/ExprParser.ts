@@ -1,15 +1,21 @@
 import { Result, err, ok } from "./CoreTypings";
-import { Expr, Qty } from "./Types";
+import { BUILTIN_NAMES, BuiltinName, Color, Expr, Qty } from "./Types";
 import { resolvePeriod } from "./Periods";
+import { namedColor, parseHex } from "./Colors";
 
-type OpCh = "+" | "-" | "*" | "/" | "^" | "(" | ")" | "," | "[" | "]" | "$" | "%";
+type OpCh =
+  | "+" | "-" | "*" | "/" | "^" | "(" | ")" | "," | "[" | "]" | "$" | "%"
+  | "<" | ">" | "<=" | ">=" | "==" | "!=" | "?" | ":";
 type Tok =
   | { kind: "num"; value: number; pos: number }
   | { kind: "word"; value: string; pos: number }
+  | { kind: "color"; color: Color; pos: number }
   | { kind: "op"; value: OpCh; pos: number };
 
-const OPS = new Set<string>(["+", "-", "*", "/", "^", "(", ")", ",", "[", "]", "$", "%"]);
-export const BUILTINS = new Set(["week", "since"]);
+const OPS = new Set<string>(["+", "-", "*", "/", "^", "(", ")", ",", "[", "]", "$", "%", "?", ":"]);
+const CMP_FN: Record<string, string> = { "<": "lt", ">": "gt", "<=": "lte", ">=": "gte", "==": "eq", "!=": "neq" };
+const SUFFIX: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, bn: 1e9 };
+export const BUILTINS = new Set<string>(BUILTIN_NAMES);
 // `per` is meaningful only inside a quantity (`1000 per mo`); elsewhere it is an
 // ordinary word so row names like "COGS per Unit" resolve.
 const STOP_WORDS = new Set<string>();
@@ -25,12 +31,42 @@ function lex(src: string): Result<Tok[], string> {
       i += 1;
       continue;
     }
+    if (c === "#") {
+      const m = src.slice(i).match(/^#[0-9a-fA-F]+/);
+      const col = m ? parseHex(m[0]) : null;
+      if (!m || !col) return err(`bad color at ${i}`);
+      out.push({ kind: "color", color: col, pos: i });
+      i += m[0].length;
+      continue;
+    }
     if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(src[i + 1] ?? ""))) {
       const m = src.slice(i).match(/^[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?|^\.[0-9]+([eE][+-]?[0-9]+)?/);
       if (!m) return err(`bad number at ${i}`);
-      out.push({ kind: "num", value: Number(m[0]), pos: i });
+      let value = Number(m[0]);
       i += m[0].length;
+      // `100k`/`2m`/`1bn`: a magnitude suffix glued to the number. The whole
+      // trailing letter-run must equal a suffix, so `5mo` stays 5 months.
+      const suf = src.slice(i).match(/^[A-Za-z]+/);
+      if (suf && SUFFIX[suf[0].toLowerCase()] !== undefined) {
+        value *= SUFFIX[suf[0].toLowerCase()];
+        i += suf[0].length;
+      }
+      out.push({ kind: "num", value, pos: i });
       continue;
+    }
+    if (/[<>=!]/.test(c)) {
+      const two = src.slice(i, i + 2);
+      if (two === "<=" || two === ">=" || two === "==" || two === "!=") {
+        out.push({ kind: "op", value: two as OpCh, pos: i });
+        i += 2;
+        continue;
+      }
+      if (c === "<" || c === ">") {
+        out.push({ kind: "op", value: c as OpCh, pos: i });
+        i += 1;
+        continue;
+      }
+      return err(`unexpected '${c}' at ${i}`);
     }
     if (OPS.has(c)) {
       out.push({ kind: "op", value: c as OpCh, pos: i });
@@ -117,7 +153,7 @@ function parseRef(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
   if (words.length === 0) return err(`expected identifier at ${peek(c)?.pos ?? "EOF"}`);
   if (words.length === 1 && BUILTINS.has(words[0])) {
     c.i = startI + 1;
-    return ok({ kind: "builtin", name: words[0] as "week" | "since" });
+    return ok({ kind: "builtin", name: words[0] as BuiltinName });
   }
   for (let n = words.length; n > 0; n -= 1) {
     const candidate = words.slice(0, n).join(" ");
@@ -125,6 +161,12 @@ function parseRef(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
       c.i = startI + n;
       return parseOffset(c, candidate);
     }
+  }
+  // A bare word that isn't a row or builtin may be a CSS color name.
+  const col = namedColor(words[0]);
+  if (col) {
+    c.i = startI + 1;
+    return ok({ kind: "color", color: col });
   }
   c.i = startI;
   return err(`unknown row '${words.join(" ")}'`);
@@ -156,7 +198,7 @@ function parseCallArgs(c: Cursor, ctx: ExprCtx): Result<Expr[], string> {
     return ok(args);
   }
   while (true) {
-    const a = parseAddSub(c, ctx);
+    const a = parseTernary(c, ctx);
     if (!a.ok) return a;
     args.push(a.value);
     const nx = peek(c);
@@ -181,11 +223,15 @@ function parseFactor(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
   }
   if (isOp(t, "(")) {
     take(c);
-    const inner = parseAddSub(c, ctx);
+    const inner = parseTernary(c, ctx);
     if (!inner.ok) return inner;
     if (!isOp(peek(c), ")")) return err(`expected ')' at ${peek(c)?.pos ?? "EOF"}`);
     take(c);
     return ok(inner.value);
+  }
+  if (t.kind === "color") {
+    take(c);
+    return ok({ kind: "color", color: t.color });
   }
   if (t.kind === "num" || isOp(t, "$")) {
     const q = parseQty(c);
@@ -233,7 +279,7 @@ function parseMulDiv(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
   if (!first.ok) return first;
   let left = first.value;
   while (isOp(peek(c), "*") || isOp(peek(c), "/")) {
-    const op = (take(c) as Tok).value as "*" | "/";
+    const op = (take(c) as Extract<Tok, { kind: "op" }>).value as "*" | "/";
     const right = parsePow(c, ctx);
     if (!right.ok) return right;
     left = { kind: "op", op, left, right: right.value };
@@ -246,7 +292,7 @@ function parseAddSub(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
   if (!first.ok) return first;
   let left = first.value;
   while (isOp(peek(c), "+") || isOp(peek(c), "-")) {
-    const op = (take(c) as Tok).value as "+" | "-";
+    const op = (take(c) as Extract<Tok, { kind: "op" }>).value as "+" | "-";
     const right = parseMulDiv(c, ctx);
     if (!right.ok) return right;
     left = { kind: "op", op, left, right: right.value };
@@ -254,12 +300,41 @@ function parseAddSub(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
   return ok(left);
 }
 
+// Comparisons desugar to the `lt/gt/lte/gte/eq/neq` functions (which yield 0/1),
+// so the evaluator needs no comparison logic.
+function parseCompare(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
+  const left = parseAddSub(c, ctx);
+  if (!left.ok) return left;
+  const t = peek(c);
+  if (!t || t.kind !== "op" || CMP_FN[t.value] === undefined) return left;
+  take(c);
+  const right = parseAddSub(c, ctx);
+  if (!right.ok) return right;
+  return ok({ kind: "call", name: CMP_FN[t.value], args: [left.value, right.value] });
+}
+
+// `cond ? a : b` desugars to `cond(cond, a, b)`; the evaluator returns the
+// chosen branch's value (number or color).
+function parseTernary(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
+  const cond = parseCompare(c, ctx);
+  if (!cond.ok) return cond;
+  if (!isOp(peek(c), "?")) return cond;
+  take(c);
+  const a = parseTernary(c, ctx);
+  if (!a.ok) return a;
+  if (!isOp(peek(c), ":")) return err(`expected ':' at ${peek(c)?.pos ?? "EOF"}`);
+  take(c);
+  const b = parseTernary(c, ctx);
+  if (!b.ok) return b;
+  return ok({ kind: "call", name: "cond", args: [cond.value, a.value, b.value] });
+}
+
 export function parseExpr(src: string, ctx: ExprCtx): Result<Expr, string> {
   const lx = lex(src);
   if (!lx.ok) return lx;
   if (lx.value.length === 0) return err("empty expression");
   const c: Cursor = { toks: lx.value, i: 0 };
-  const e = parseAddSub(c, ctx);
+  const e = parseTernary(c, ctx);
   if (!e.ok) return e;
   if (c.i < c.toks.length) return err(`unexpected token at ${c.toks[c.i].pos}`);
   return e;

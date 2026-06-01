@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap");
+
 :root {
   --bg: #fafafa;
   --panel: #fff;
@@ -5,11 +7,21 @@
   --ink: #111827;
   --muted: #6b7280;
   --accent: #3b82f6;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
 }
 
 * {
   box-sizing: border-box;
+}
+.grid-wrap,
+.chart-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.grid-wrap::-webkit-scrollbar,
+.chart-scroll::-webkit-scrollbar {
+  display: none;
 }
 body {
   margin: 0;
@@ -26,8 +38,8 @@ body {
 .bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
+  gap: 10px;
+  padding: 5px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
@@ -49,50 +61,63 @@ body {
 }
 .bar .weeks input[type="number"] {
   width: 56px;
+  font-family: inherit;
+  font-size: 12px;
 }
 .bar button {
   border: 1px solid var(--line);
   background: #fff;
-  border-radius: 6px;
-  padding: 5px 12px;
+  border-radius: 5px;
+  padding: 3px 10px;
   cursor: pointer;
+  font-family: inherit;
 }
 .bar button:hover {
   border-color: var(--accent);
   color: var(--accent);
 }
-
-.error {
-  background: #fef2f2;
-  color: #b91c1c;
-  padding: 8px 14px;
-  font-family: ui-monospace, monospace;
-  font-size: 13px;
-  border-bottom: 1px solid #fecaca;
+.dl {
+  position: relative;
 }
-
-.panes {
+.dl .dl-btn {
+  width: 28px;
+  text-align: center;
+  padding: 3px 0;
+  font-weight: 700;
+}
+.dl-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
   display: flex;
-  flex: 1;
-  min-height: 0;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
 }
-
-.editor {
-  width: 38%;
-  min-width: 280px;
-  border-right: 1px solid var(--line);
-  display: flex;
-}
-.editor textarea {
-  flex: 1;
+.dl-menu button {
   border: 0;
-  padding: 14px;
-  resize: none;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 13px;
-  line-height: 1.6;
-  outline: none;
-  tab-size: 2;
+  border-radius: 0;
+  background: #fff;
+  text-align: left;
+  padding: 6px 14px;
+}
+.dl-menu button:hover {
+  background: #f3f4f6;
+  color: var(--accent);
+}
+
+.bar-error {
+  flex: 1;
+  min-width: 0;
+  color: #b91c1c;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .view {
@@ -100,11 +125,119 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
-.chart {
-  height: 320px;
-  padding: 8px;
+.chart-box {
+  flex-shrink: 0;
+  position: relative;
+  background: var(--panel);
+}
+.chart-scroll {
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.chart-scroll svg {
+  display: block;
+}
+.chart-gutter {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.chart-tip {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+}
+.chart-tip-h {
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+.chart-tip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.chart-tip-k {
+  font-weight: 700;
+}
+.vsplit {
+  flex-shrink: 0;
+  height: 8px;
+  cursor: row-resize;
+  border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  position: relative;
+  touch-action: none;
+}
+.vsplit::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 28px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line);
+}
+.vsplit:hover::after {
+  background: var(--accent);
+}
+.table-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.mode-toggle button {
+  border: 0;
+  background: #fff;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.mode-toggle button.on {
+  background: var(--accent);
+  color: #fff;
+}
+.table-area.code .grid-wrap {
+  flex: 0 0 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.code-edit {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  outline: none;
+  resize: none;
+  padding: 10px 12px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre;
+  color: var(--ink);
+  background: var(--bg);
 }
 .chart-empty {
   display: grid;
@@ -120,14 +253,25 @@ body {
 }
 table.grid {
   border-collapse: collapse;
-  font-size: 13px;
+  table-layout: fixed;
+  width: 100%;
+  font-size: 12px;
   white-space: nowrap;
+}
+table.grid .filler {
+  width: auto;
+}
+table.grid td.filler,
+table.grid th.filler {
+  padding: 0;
 }
 table.grid th,
 table.grid td {
-  padding: 5px 10px;
+  padding: 2px 8px;
   text-align: right;
   border-bottom: 1px solid var(--line);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 table.grid thead th {
   position: sticky;
@@ -135,6 +279,35 @@ table.grid thead th {
   background: var(--panel);
   color: var(--muted);
   font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+table.grid thead th.sel {
+  background: #dbeafe;
+  color: var(--accent);
+}
+table.grid thead th .resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+table.grid thead th .resize::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  right: 3px;
+  width: 2px;
+  background: var(--line);
+  border-radius: 1px;
+}
+table.grid thead th .resize:hover::after {
+  background: var(--accent);
 }
 table.grid .row-head {
   text-align: left;
@@ -142,14 +315,86 @@ table.grid .row-head {
   left: 0;
   background: var(--panel);
 }
-table.grid .row-head label {
+table.grid .row-ctl {
   display: flex;
   align-items: center;
   gap: 7px;
+}
+table.grid .row-name {
+  flex: 1;
+}
+table.grid td.cell {
+  position: relative;
+  cursor: ew-resize;
+  user-select: none;
+}
+table.grid td.cell:hover {
+  filter: brightness(0.96);
+}
+/* Origin hint, color-neutral: formula cells get a small corner triangle;
+   derived (filled-forward) values read dimmer; literals are plain. */
+table.grid td.cell.fx-formula::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-width: 5px 5px 0 0;
+  border-style: solid;
+  border-color: var(--muted) transparent transparent transparent;
+  opacity: 0.5;
+}
+.fx-derived .cell-val {
+  opacity: 0.78;
+}
+.cell-editor {
+  position: fixed;
+  z-index: 50;
+  max-width: 70vw;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: nowrap;
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  outline: none;
+}
+
+.addrow {
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  position: sticky;
+  left: 0;
+}
+.addrow input {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-family: inherit;
+}
+.addrow input.mono {
+  flex: 1;
+}
+.addrow button {
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 5px;
+  padding: 3px 12px;
   cursor: pointer;
+  font-family: inherit;
+}
+.addrow button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 table.grid tr.on .row-head {
-  color: var(--accent);
   font-weight: 600;
 }
 table.grid tr.section td {
@@ -160,18 +405,11 @@ table.grid tr.section td {
   font-size: 11px;
   letter-spacing: 0.04em;
   text-align: left;
-  position: sticky;
-  left: 0;
+  overflow: visible;
+  padding-left: 0;
 }
-
-@media (max-width: 800px) {
-  .panes {
-    flex-direction: column;
-  }
-  .editor {
-    width: auto;
-    height: 220px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
+.section-label {
+  position: sticky;
+  left: 8px;
+  display: inline-block;
 }

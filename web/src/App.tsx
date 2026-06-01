@@ -1,96 +1,376 @@
-import React, { useMemo, useState } from "react";
-import { buildState, saveSource } from "./engine";
-import { fmtDisplay } from "../../lib/Render";
-import { Chart } from "./Chart";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { CellKind, CellStyle, RenderedGrid } from "../../lib/Evaluator";
+import { fmtDisplay, toCsv } from "../../lib/Render";
+import { RowFormat, Sheet } from "../../lib/Types";
+import { Chart, lineColor } from "./Chart";
+import { addRow, buildState, rawAt, setCell } from "./engine";
+import { useColWidths } from "./hooks/useColWidths";
+import { useChartHeight } from "./hooks/useChartHeight";
+import { useScrollSync } from "./hooks/useScrollSync";
+
+function downloadFile(name: string, text: string, mime: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function DownloadMenu({ source, grid }: { source: string; grid: RenderedGrid }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => (ref.current && !ref.current.contains(e.target as Node) ? setOpen(false) : null);
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [open]);
+
+  function pick(kind: "csv" | "nweeks") {
+    setOpen(false);
+    if (kind === "csv") downloadFile("model.csv", toCsv(grid), "text/csv");
+    else downloadFile("model.nweeks", source, "text/plain");
+  }
+
+  return (
+    <div className="dl" ref={ref}>
+      <button className="dl-btn" title="Download" onClick={() => setOpen((o) => !o)}>
+        ↓
+      </button>
+      {open ? (
+        <div className="dl-menu">
+          <button onClick={() => pick("csv")}>.csv</button>
+          <button onClick={() => pick("nweeks")}>.nweeks</button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ModeToggle({ mode, onChange }: { mode: "table" | "code"; onChange: (m: "table" | "code") => void }) {
+  return (
+    <span className="mode-toggle" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+      <button className={mode === "table" ? "on" : ""} onClick={() => onChange("table")}>
+        Table
+      </button>
+      <button className={mode === "code" ? "on" : ""} onClick={() => onChange("code")}>
+        Code
+      </button>
+    </span>
+  );
+}
+
+function rawFromVal(v: number): string {
+  return String(Math.round(v * 1e4) / 1e4);
+}
+
+function stepFor(v: number): number {
+  const a = Math.abs(v);
+  if (a < 1e-9) return 0.1;
+  return 10 ** Math.floor(Math.log10(a)) / 10;
+}
+
+function Cell({
+  value,
+  fmt,
+  style,
+  kind,
+  raw,
+  onText,
+  onValue,
+}: {
+  value: number;
+  fmt: RowFormat;
+  style: CellStyle;
+  kind: CellKind;
+  raw: string;
+  onText: (t: string) => void;
+  onValue: (v: number) => void;
+}) {
+  const td = useRef<HTMLTableCellElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [edit, setEdit] = useState(false);
+  const [t, setT] = useState("");
+  const [box, setBox] = useState<DOMRect | null>(null);
+  const seed = useRef("");
+
+  function enter() {
+    if (!td.current) return;
+    seed.current = raw || rawFromVal(value);
+    setT(seed.current);
+    setBox(td.current.getBoundingClientRect());
+    setEdit(true);
+  }
+  function close(commitIt: boolean) {
+    setEdit(false);
+    if (commitIt && t !== seed.current) onText(t);
+  }
+
+  useEffect(() => {
+    if (edit) input.current?.select();
+  }, [edit]);
+
+  function onDown(e: React.PointerEvent) {
+    if (edit) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startV = value;
+    const step = stepFor(startV);
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      if (!moved && Math.abs(dx) > 3) moved = true;
+      if (moved) onValue(startV + dx * step);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      if (!moved) enter();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  // Monospace: width tracks char count exactly, no DOM measuring needed.
+  const chars = Math.max(t.length + 1, 4);
+  const approxW = chars * 7.8 + 18;
+  const left = box ? Math.max(8, Math.min(box.left, window.innerWidth - approxW - 8)) : 0;
+
+  return (
+    <td
+      ref={td}
+      className={`cell fx-${kind}`}
+      style={{ color: style.fg ?? undefined, background: style.bg ?? undefined }}
+      title={raw || undefined}
+      onPointerDown={onDown}
+    >
+      <span className="cell-val">{fmtDisplay(value, fmt)}</span>
+      {edit && box
+        ? createPortal(
+            <input
+              ref={input}
+              className="cell-editor"
+              style={{ top: box.top, left, width: `calc(${chars}ch + 18px)` }}
+              value={t}
+              spellCheck={false}
+              autoFocus
+              onChange={(e) => setT(e.target.value)}
+              onBlur={() => close(true)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  close(true);
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  close(false);
+                }
+              }}
+            />,
+            document.body,
+          )
+        : null}
+    </td>
+  );
+}
 
 export function App({ initialSource }: { initialSource: string }) {
   const [source, setSource] = useState(initialSource);
   const [weeks, setWeeks] = useState(13);
-  const [selected, setSelected] = useState<string[]>([]);
+  // Rows marked with a leading `*` plot by default.
+  const [selected, setSelected] = useState<string[]>(
+    () => buildState(initialSource, 13).grid?.rows.filter((r) => r.chart).map((r) => r.name) ?? [],
+  );
+  const [editErr, setEditErr] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
+  const [newCell, setNewCell] = useState("");
+  const [mode, setMode] = useState<"table" | "code">("table");
   const state = useMemo(() => buildState(source, weeks), [source, weeks]);
+  // Keep the last successful render so a parse/eval error shows what it can
+  // instead of blanking the page.
+  const lastGood = useRef<{ sheet: Sheet; grid: RenderedGrid } | null>(null);
+  if (state.sheet && state.grid) lastGood.current = { sheet: state.sheet, grid: state.grid };
+  const sheet = state.sheet ?? lastGood.current?.sheet ?? null;
+  const grid = state.grid ?? lastGood.current?.grid ?? null;
+  const error = state.error ?? editErr;
+  const { widthOf, isSel, onHeadClick, onResizeStart } = useColWidths();
+  const chart = useChartHeight();
+  const sync = useScrollSync();
+  const weekW = Array.from({ length: grid?.weeks ?? 0 }, (_, w) => widthOf(w + 1));
 
   function toggle(name: string) {
     setSelected((s) => (s.includes(name) ? s.filter((n) => n !== name) : [...s, name]));
   }
-
-  function download() {
-    const blob = new Blob([source], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "model.nweeks";
-    a.click();
-    URL.revokeObjectURL(url);
+  function commit(r: { ok: true; value: string } | { ok: false; error: string }) {
+    if (!r.ok) {
+      setEditErr(r.error);
+      return;
+    }
+    setEditErr(null);
+    setSource(r.value);
+  }
+  function commitCell(i: number, w: number, text: string) {
+    if (sheet) commit(setCell(sheet, i, w, text));
+  }
+  function setCellValue(i: number, w: number, v: number) {
+    if (sheet) commit(setCell(sheet, i, w, rawFromVal(v)));
+  }
+  function submitRow() {
+    if (!sheet) return;
+    const r = addRow(sheet, newName, newCell || "0");
+    if (!r.ok) return setEditErr(r.error);
+    setEditErr(null);
+    setSource(r.value);
+    setNewName("");
+    setNewCell("");
   }
 
-  const grid = state.grid;
   const rows = (grid?.rows ?? []).map((r, i) => ({
     r,
+    i,
     head: r.section && r.section !== grid!.rows[i - 1]?.section ? r.section : null,
   }));
 
   return (
     <div className="app">
       <header className="bar">
-        <span className="brand">⌗ nweeks</span>
-        {grid?.title ? <span className="title">{grid.title}</span> : null}
+        <span className="brand">📅 nweeks</span>
+        {grid?.title ? <span className="title"># {grid.title}</span> : null}
+        {error ? (
+          <span className="bar-error" title={error}>
+            {error}
+          </span>
+        ) : null}
         <span className="spacer" />
         <label className="weeks">
           weeks
           <input type="range" min={1} max={104} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} />
-          <input type="number" min={1} max={520} value={weeks} onChange={(e) => setWeeks(Number(e.target.value) || 1)} />
+          <input
+            type="number"
+            min={1}
+            max={520}
+            value={weeks}
+            onChange={(e) => setWeeks(Number(e.target.value) || 1)}
+          />
         </label>
-        <button onClick={() => saveSource(source)}>Save</button>
-        <button onClick={download}>Download</button>
+        {grid ? <DownloadMenu source={source} grid={grid} /> : null}
       </header>
 
-      {state.error ? <div className="error">{state.error}</div> : null}
-
-      <div className="panes">
-        <section className="editor">
-          <textarea value={source} spellCheck={false} onChange={(e) => setSource(e.target.value)} />
-        </section>
-
-        <section className="view">
-          <div className="chart">{grid ? <Chart grid={grid} selected={selected} /> : null}</div>
-          {grid ? (
-            <div className="grid-wrap">
+      <section className="view">
+        {grid ? (
+          <Chart
+            grid={grid}
+            selected={selected}
+            weekW={weekW}
+            headW={widthOf(0)}
+            height={chart.height}
+            scrollRef={sync.b}
+          />
+        ) : null}
+        <div className="vsplit" onPointerDown={chart.onResizeStart} />
+        {grid ? (
+          <div className={`table-area${mode === "code" ? " code" : ""}`}>
+            <div className="grid-wrap" ref={sync.a}>
               <table className="grid">
+                <colgroup>
+                  <col style={{ width: widthOf(0) }} />
+                  {Array.from({ length: grid.weeks }, (_, w) => (
+                    <col key={w} style={{ width: widthOf(w + 1) }} />
+                  ))}
+                  <col className="filler" />
+                </colgroup>
                 <thead>
                   <tr>
-                    <th className="row-head">Row</th>
+                    <th className={`row-head${isSel(0) ? " sel" : ""}`} onClick={onHeadClick(0)}>
+                      <ModeToggle mode={mode} onChange={setMode} />
+                      <span className="resize" onPointerDown={onResizeStart(0)} onClick={(e) => e.stopPropagation()} />
+                    </th>
                     {Array.from({ length: grid.weeks }, (_, w) => (
-                      <th key={w}>W{w}</th>
+                      <th key={w} className={isSel(w + 1) ? "sel" : ""} onClick={onHeadClick(w + 1)}>
+                        W{w}
+                        <span className="resize" onPointerDown={onResizeStart(w + 1)} onClick={(e) => e.stopPropagation()} />
+                      </th>
                     ))}
+                    <th className="filler" />
                   </tr>
                 </thead>
-                <tbody>
-                  {rows.map(({ r, head }) => (
-                    <React.Fragment key={r.name}>
-                      {head ? (
-                        <tr className="section">
-                          <td colSpan={grid.weeks + 1}>{head}</td>
+                {mode === "table" && sheet ? (
+                  <tbody>
+                    {rows.map(({ r, i, head }) => (
+                      <React.Fragment key={r.name}>
+                        {head ? (
+                          <tr className="section">
+                            <td colSpan={grid.weeks + 2}>
+                              <span className="section-label">{head}</span>
+                            </td>
+                          </tr>
+                        ) : null}
+                        <tr className={selected.includes(r.name) ? "on" : ""}>
+                          <td className="row-head">
+                            <span className="row-ctl">
+                              <input type="checkbox" checked={selected.includes(r.name)} onChange={() => toggle(r.name)} />
+                              <span
+                                className="row-name"
+                                style={selected.includes(r.name) ? { color: lineColor(r.style.line, selected.indexOf(r.name)) } : undefined}
+                              >
+                                {r.name}
+                              </span>
+                            </span>
+                          </td>
+                          {r.values.map((v, w) => (
+                            <Cell
+                              key={w}
+                              value={v}
+                              fmt={r.format}
+                              style={r.style.cells[w]}
+                              kind={r.kinds[w]}
+                              raw={rawAt(sheet, i, w)}
+                              onText={(text) => commitCell(i, w, text)}
+                              onValue={(nv) => setCellValue(i, w, nv)}
+                            />
+                          ))}
+                          <td className="filler" />
                         </tr>
-                      ) : null}
-                      <tr className={selected.includes(r.name) ? "on" : ""}>
-                        <td className="row-head">
-                          <label>
-                            <input type="checkbox" checked={selected.includes(r.name)} onChange={() => toggle(r.name)} />
-                            {r.name}
-                          </label>
-                        </td>
-                        {r.values.map((v, w) => (
-                          <td key={w}>{fmtDisplay(v, r.format)}</td>
-                        ))}
-                      </tr>
-                    </React.Fragment>
-                  ))}
-                </tbody>
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                ) : null}
               </table>
             </div>
-          ) : null}
-        </section>
-      </div>
+            {mode === "code" ? (
+              <textarea
+                className="code-edit"
+                value={source}
+                spellCheck={false}
+                onChange={(e) => setSource(e.target.value)}
+              />
+            ) : (
+              <div className="addrow">
+                <input placeholder="Row name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+                <input
+                  className="mono"
+                  placeholder="first cell, e.g. = hold($2.50)"
+                  value={newCell}
+                  onChange={(e) => setNewCell(e.target.value)}
+                  onKeyDown={(e) => (e.key === "Enter" ? submitRow() : null)}
+                />
+                <button onClick={submitRow}>Add</button>
+              </div>
+            )}
+          </div>
+        ) : mode === "code" ? (
+          <div className="table-area code">
+            <textarea
+              className="code-edit"
+              value={source}
+              spellCheck={false}
+              onChange={(e) => setSource(e.target.value)}
+            />
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }

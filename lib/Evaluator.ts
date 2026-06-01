@@ -1,7 +1,8 @@
 import { Result, err, ok } from "./CoreTypings";
-import { Expr, Qty, Row, Sheet } from "./Types";
+import { Color, Expr, Qty, Row, Sheet, Style, Value } from "./Types";
 import { Period, weeksPer } from "./Periods";
 import { FNS } from "./Functions";
+import { COLOR_FNS, isColor, tint, toCss } from "./Colors";
 import { PROJECTION_FORMS, WINDOW_FORMS, DISTRIBUTION_FORMS } from "./Forms";
 
 type Env = {
@@ -9,7 +10,15 @@ type Env = {
   cache: Map<string, number>;
   stack: Set<string>;
 };
-type Ctx = { w: number; since: number };
+// `value` is the current cell's number, in scope only for style expressions.
+type Ctx = { w: number; since: number; value: number | null };
+
+function asNum(v: Value): Result<number, string> {
+  return isColor(v) ? err("expected a number, got a color") : ok(v);
+}
+function asColor(v: Value): Result<Color, string> {
+  return isColor(v) ? ok(v) : err("expected a color, got a number");
+}
 
 function makeEnv(sheet: Sheet): Env {
   const rows = new Map<string, Row>();
@@ -32,16 +41,17 @@ type Source =
   | { kind: "rule"; expr: Expr; origin: number };
 
 // A bare value at week w overrides only that cell. Otherwise the active rule is
-// the most recent formula/projection at or before week w, filling forward.
+// the most recent formula at or before week w, filling forward.
 function sourceAt(row: Row, w: number): Source {
   const cells = row.cells;
   if (w < cells.length && cells[w].kind === "value") {
-    return { kind: "rule", expr: (cells[w] as { expr: Expr }).expr, origin: w };
+    const expr = (cells[w] as { expr: Expr }).expr;
+    return { kind: "rule", expr, origin: w };
   }
   const lim = Math.min(w, cells.length - 1);
   for (let j = lim; j >= 0; j -= 1) {
     const c = cells[j];
-    if (c.kind === "formula" || c.kind === "proj") return { kind: "rule", expr: c.expr, origin: j };
+    if (c.kind === "formula") return { kind: "rule", expr: c.expr, origin: j };
   }
   return { kind: "empty" };
 }
@@ -56,11 +66,18 @@ function evalCell(env: Env, name: string, w: number): Result<number, string> {
   if (!row) return err(`unknown row '${name}'`);
   const src = sourceAt(row, w);
   env.stack.add(key);
-  const r: Result<number, string> = src.kind === "empty" ? ok(0) : evalExpr(env, src.expr, { w, since: w - src.origin });
+  const r = src.kind === "empty" ? ok(0) : evalNum(env, src.expr, { w, since: w - src.origin, value: null });
   env.stack.delete(key);
   if (!r.ok) return r;
   env.cache.set(key, r.value);
   return ok(r.value);
+}
+
+// Most callers need a number; coerce and surface a clear error if a color leaks
+// into arithmetic.
+function evalNum(env: Env, expr: Expr, ctx: Ctx): Result<number, string> {
+  const v = evalExpr(env, expr, ctx);
+  return v.ok ? asNum(v.value) : v;
 }
 
 type PeriodValue = { value: number; period: Period | null };
@@ -131,7 +148,7 @@ function distribute(pattern: Pattern, pv: PeriodValue, w: number): number {
 function evalPeriodValue(env: Env, expr: Expr, ctx: Ctx): Result<PeriodValue, string> {
   if (expr.kind === "qty") return ok({ value: qtyScalar(expr.qty), period: expr.qty.period });
   if (expr.kind === "call" && PROJECTION_FORMS.has(expr.name)) return projPeriodValue(expr.name, expr.args, ctx.since);
-  const n = evalExpr(env, expr, ctx);
+  const n = evalNum(env, expr, ctx);
   if (!n.ok) return n;
   return ok({ value: n.value, period: null });
 }
@@ -144,7 +161,7 @@ function evalWindow(env: Env, name: string, args: Expr[], ctx: Ctx): Result<numb
   const base = ctx.w + ref.offset;
   const nums: number[] = [];
   for (let i = 1; i < args.length; i += 1) {
-    const n = evalExpr(env, args[i], ctx);
+    const n = evalNum(env, args[i], ctx);
     if (!n.ok) return n;
     nums.push(Math.round(n.value));
   }
@@ -181,18 +198,33 @@ function evalWindow(env: Env, name: string, args: Expr[], ctx: Ctx): Result<numb
   return ok(total);
 }
 
-function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<number, string> {
+function evalCond(env: Env, args: Expr[], ctx: Ctx): Result<Value, string> {
+  for (let i = 0; i + 1 < args.length; i += 2) {
+    const c = evalNum(env, args[i], ctx);
+    if (!c.ok) return c;
+    if (c.value !== 0 && !Number.isNaN(c.value)) return evalExpr(env, args[i + 1], ctx);
+  }
+  if (args.length % 2 === 1) return evalExpr(env, args[args.length - 1], ctx);
+  return ok(0);
+}
+
+function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<Value, string> {
   if (expr.kind === "qty") return ok(qtyToWeekly(expr.qty));
-  if (expr.kind === "builtin") return ok(expr.name === "week" ? ctx.w : ctx.since);
+  if (expr.kind === "color") return ok(expr.color);
+  if (expr.kind === "builtin") {
+    if (expr.name === "week") return ok(ctx.w);
+    if (expr.name === "since") return ok(ctx.since);
+    return ctx.value === null ? err("'value' is only available in style expressions") : ok(ctx.value);
+  }
   if (expr.kind === "ref") return evalCell(env, expr.name, ctx.w + expr.offset);
   if (expr.kind === "neg") {
-    const r = evalExpr(env, expr.expr, ctx);
+    const r = evalNum(env, expr.expr, ctx);
     return r.ok ? ok(-r.value) : r;
   }
   if (expr.kind === "op") {
-    const l = evalExpr(env, expr.left, ctx);
+    const l = evalNum(env, expr.left, ctx);
     if (!l.ok) return l;
-    const r = evalExpr(env, expr.right, ctx);
+    const r = evalNum(env, expr.right, ctx);
     if (!r.ok) return r;
     const a = l.value;
     const b = r.value;
@@ -201,6 +233,19 @@ function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<number, string> {
     if (expr.op === "*") return ok(a * b);
     if (expr.op === "^") return ok(a ** b);
     return ok(a / b);
+  }
+  // `cond` (and ternary sugar) returns its chosen branch's value, so a color may
+  // flow through; every other function is numeric or color-valued.
+  if (expr.name === "cond") return evalCond(env, expr.args, ctx);
+  const colorFn = COLOR_FNS[expr.name];
+  if (colorFn) {
+    const argv: Value[] = [];
+    for (const a of expr.args) {
+      const r = evalExpr(env, a, ctx);
+      if (!r.ok) return r;
+      argv.push(r.value);
+    }
+    return colorFn(argv);
   }
   if (DISTRIBUTION_FORMS.has(expr.name)) {
     if (expr.args.length !== 1) return err(`${expr.name}(x) takes one argument`);
@@ -220,11 +265,25 @@ function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<number, string> {
   if (!fn) return err(`unknown function '${expr.name}'`);
   const argv: number[] = [];
   for (const a of expr.args) {
-    const r = evalExpr(env, a, ctx);
+    const r = evalNum(env, a, ctx);
     if (!r.ok) return r;
     argv.push(r.value);
   }
   return ok(fn(argv));
+}
+
+export type CellStyle = { fg: string | null; bg: string | null };
+export type RowStyle = { cells: CellStyle[]; line: string | null; weight: number };
+
+// How a cell's value originated: an author-written `=` rule, an author-typed
+// literal/override, or a value filled forward from an earlier rule.
+export type CellKind = "formula" | "literal" | "derived";
+
+function cellKind(row: Row, w: number): CellKind {
+  const c = row.cells[w];
+  if (c?.kind === "formula") return "formula";
+  if (c?.kind === "value") return "literal";
+  return "derived";
 }
 
 export type RenderedRow = {
@@ -233,6 +292,8 @@ export type RenderedRow = {
   format: Row["format"];
   chart: boolean;
   values: number[];
+  kinds: CellKind[];
+  style: RowStyle;
 };
 
 export type RenderedGrid = {
@@ -241,17 +302,66 @@ export type RenderedGrid = {
   rows: RenderedRow[];
 };
 
+function evalColorAt(env: Env, expr: Expr, w: number, value: number): Result<Color, string> {
+  const v = evalExpr(env, expr, { w, since: 0, value });
+  return v.ok ? asColor(v.value) : v;
+}
+
+// Resolve a row's style into concrete CSS: `fg`/`bg` per week (with `value` and
+// row refs in scope), `line`/`weight` once. `accent` backfills unset channels.
+function resolveStyle(env: Env, style: Style, values: number[]): Result<RowStyle, string> {
+  let accent: Color | null = null;
+  if (style.accent) {
+    const a = evalColorAt(env, style.accent, 0, 0);
+    if (!a.ok) return a;
+    accent = a.value;
+  }
+  const cells: CellStyle[] = [];
+  for (let w = 0; w < values.length; w += 1) {
+    let fg = accent;
+    if (style.fg) {
+      const c = evalColorAt(env, style.fg, w, values[w]);
+      if (!c.ok) return c;
+      fg = c.value;
+    }
+    let bg = accent ? tint(accent) : null;
+    if (style.bg) {
+      const c = evalColorAt(env, style.bg, w, values[w]);
+      if (!c.ok) return c;
+      bg = c.value;
+    }
+    cells.push({ fg: fg ? toCss(fg) : null, bg: bg ? toCss(bg) : null });
+  }
+  let line = accent;
+  if (style.line) {
+    const c = evalColorAt(env, style.line, 0, 0);
+    if (!c.ok) return c;
+    line = c.value;
+  }
+  let weight = 2;
+  if (style.weight) {
+    const n = evalNum(env, style.weight, { w: 0, since: 0, value: 0 });
+    if (!n.ok) return n;
+    weight = n.value;
+  }
+  return ok({ cells, line: line ? toCss(line) : null, weight });
+}
+
 export function renderGrid(sheet: Sheet, weeks: number): Result<RenderedGrid, string> {
   const env = makeEnv(sheet);
   const rows: RenderedRow[] = [];
   for (const row of sheet.rows) {
     const values: number[] = [];
+    const kinds: CellKind[] = [];
     for (let w = 0; w < weeks; w += 1) {
       const v = evalCell(env, row.name, w);
       if (!v.ok) return err(`in row '${row.name}' week ${w}: ${v.error}`);
       values.push(v.value);
+      kinds.push(cellKind(row, w));
     }
-    rows.push({ name: row.name, section: row.section, format: row.format, chart: row.chart, values });
+    const style = resolveStyle(env, row.style, values);
+    if (!style.ok) return err(`in row '${row.name}' style: ${style.error}`);
+    rows.push({ name: row.name, section: row.section, format: row.format, chart: row.chart, values, kinds, style: style.value });
   }
   return ok({ title: sheet.title, weeks, rows });
 }

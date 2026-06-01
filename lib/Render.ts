@@ -1,4 +1,5 @@
 import { RenderedGrid, RenderedRow } from "./Evaluator";
+import { Cell, Sheet } from "./Types";
 
 export function fmtNum(n: number, dp = 4): string {
   if (!Number.isFinite(n)) return "";
@@ -10,6 +11,27 @@ export function fmtDisplay(n: number, fmt: RenderedRow["format"]): string {
   if (fmt === "currency") return `$${fmtNum(n, 2)}`;
   if (fmt === "percent") return `${fmtNum(n * 100, 2)}%`;
   return fmtNum(n, 2);
+}
+
+// Serialize a sheet back to `.nweeks` text. Cells keep their original `raw`, so
+// a parse → edit → toSource round-trip is the single source of truth for the UI.
+export function toSource(sheet: Sheet): string {
+  const cellRaw = (c: Cell): string => (c.kind === "empty" ? "" : c.raw);
+  const lines: string[] = [];
+  if (sheet.title) lines.push(`# ${sheet.title}`);
+  let section: string | null = null;
+  for (const r of sheet.rows) {
+    if (r.section !== section) {
+      section = r.section;
+      if (section) lines.push("", `// --- ${section} ---`);
+    }
+    const cells = r.cells.map(cellRaw);
+    while (cells.length && cells[cells.length - 1] === "") cells.pop();
+    const label = r.styleSrc ? `${r.name} {${r.styleSrc}}` : r.name;
+    const head = r.chart ? `*${label}` : label;
+    lines.push([head, ...cells].join(" | "));
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 function csvCell(s: string): string {
