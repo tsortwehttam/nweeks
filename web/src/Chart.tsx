@@ -108,6 +108,25 @@ export function Chart({
             {left.map((l, w) => (
               <line key={`v${w}`} x1={l} x2={l} y1={PAD_TOP} y2={PAD_TOP + plotH} stroke="#f3f4f6" />
             ))}
+            {normalize
+              ? series.map((s) => {
+                  const sc = scaleFor(s);
+                  if (!s.row || sc.lo > 0 || sc.hi < 0) return null;
+                  return (
+                    <line
+                      key={`z${s.name}`}
+                      x1={headW}
+                      x2={contentW}
+                      y1={sc.y(0)}
+                      y2={sc.y(0)}
+                      stroke={s.color}
+                      strokeWidth={1.5}
+                      strokeDasharray="4 3"
+                      opacity={0.6}
+                    />
+                  );
+                })
+              : null}
             {series.map((s) =>
               s.row ? (
                 <path
