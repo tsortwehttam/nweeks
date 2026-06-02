@@ -81,6 +81,7 @@ function Cell({
   selected,
   editing,
   onSelect,
+  onEdit,
   onEditDone,
   onText,
   onValue,
@@ -93,6 +94,7 @@ function Cell({
   selected: boolean;
   editing: boolean;
   onSelect: () => void;
+  onEdit: () => void;
   onEditDone: (move: boolean) => void;
   onText: (t: string) => void;
   onValue: (v: number) => void;
@@ -153,6 +155,7 @@ function Cell({
       style={{ color: style.fg ?? undefined, background: style.bg ?? undefined }}
       title={raw || undefined}
       onPointerDown={onDown}
+      onDoubleClick={onEdit}
     >
       <span className="cell-val">{fmtDisplay(value, fmt)}</span>
       {editing && box
@@ -363,7 +366,9 @@ export function App({ initialSource }: { initialSource: string }) {
                     {Array.from({ length: grid.weeks }, (_, w) => (
                       <th key={w} className={isSel(w + 1) ? "sel" : ""} onClick={onHeadClick(w + 1)}>
                         W{w}
-                        <span className="resize" onPointerDown={onResizeStart(w + 1)} onClick={(e) => e.stopPropagation()} />
+                        {squish ? null : (
+                          <span className="resize" onPointerDown={onResizeStart(w + 1)} onClick={(e) => e.stopPropagation()} />
+                        )}
                       </th>
                     ))}
                     <th className="filler" />
@@ -405,6 +410,10 @@ export function App({ initialSource }: { initialSource: string }) {
                               onSelect={() => {
                                 setSel({ i, w });
                                 setEditing(false);
+                              }}
+                              onEdit={() => {
+                                setSel({ i, w });
+                                setEditing(true);
                               }}
                               onEditDone={(move) => {
                                 setEditing(false);
