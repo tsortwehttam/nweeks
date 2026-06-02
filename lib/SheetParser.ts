@@ -1,9 +1,11 @@
 import { Result, err, ok } from "./CoreTypings";
-import { Cell, Expr, Qty, Row, RowFormat, Sheet, Style } from "./Types";
+import { Cell, Expr, Qty, Row, RowFormat, Scenario, Sheet, Style } from "./Types";
 import { parseExpr, ExprCtx, BUILTINS } from "./ExprParser";
 import { PROJECTION_FORMS, DISTRIBUTION_FORMS } from "./Forms";
 
+const TITLE_RE = /^\/\/\s*={2,}\s*(.+?)\s*=*\s*$/;
 const SECTION_RE = /^\/\/\s*-{2,}\s*(.+?)\s*-*\s*$/;
+const SCENARIO_OPEN = /^#([A-Za-z_][A-Za-z0-9_-]*)\s*\{/;
 const STYLE_RE = /^(.*?)\s*\{([\s\S]*)\}\s*$/;
 const STYLE_KEYS = new Set(["fg", "bg", "line", "weight"]);
 const EMPTY_STYLE: Style = { fg: null, bg: null, line: null, weight: null, accent: null };
@@ -22,12 +24,13 @@ function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
     const t = line.trim();
     if (!t) continue;
     if (t.startsWith("//")) {
+      const tm = t.match(TITLE_RE);
+      if (tm) {
+        title = collapse(tm[1]);
+        continue;
+      }
       const m = t.match(SECTION_RE);
       if (m) section = collapse(m[1]);
-      continue;
-    }
-    if (t.startsWith("#")) {
-      title = collapse(t.replace(/^#+/, ""));
       continue;
     }
     const parts = line.split("|");
@@ -41,6 +44,59 @@ function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
     raws.push({ name, chart, style: sm ? sm[2].trim() : null, cells: parts.slice(1).map((c) => c.trim()), section });
   }
   return { title, raws };
+}
+
+type RawScenario = { name: string; inner: string };
+
+// Pull `#name { ... }` blocks (rows may span lines, so brace-scan across lines)
+// out of the source, leaving the base behind. Row style braces are balanced
+// within a line, so they never disturb the scenario depth count.
+function splitScenarios(src: string): Result<{ base: string; scenarios: RawScenario[] }, string> {
+  const lines = src.split("\n");
+  const base: string[] = [];
+  const scenarios: RawScenario[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const t = lines[i].trim();
+    const m = t.match(SCENARIO_OPEN);
+    if (!m) {
+      if (t.startsWith("#")) {
+        return err(`'#' begins a scenario block — use '#name { ... }' (titles now use '// === Title ===')`);
+      }
+      base.push(lines[i]);
+      i += 1;
+      continue;
+    }
+    const brace = lines[i].indexOf("{");
+    let depth = 0;
+    let inner = "";
+    let next = -1;
+    for (let idx = i; idx < lines.length && next < 0; idx += 1) {
+      const line = lines[idx];
+      let done = false;
+      for (let k = idx === i ? brace : 0; k < line.length; k += 1) {
+        const ch = line[k];
+        if (ch === "{") {
+          depth += 1;
+          if (depth === 1) continue;
+        } else if (ch === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            next = idx + 1;
+            done = true;
+            break;
+          }
+        }
+        inner += ch;
+      }
+      if (done) break;
+      inner += "\n";
+    }
+    if (next < 0) return err(`unterminated scenario block '#${m[1]}' (missing '}')`);
+    scenarios.push({ name: m[1], inner });
+    i = next;
+  }
+  return ok({ base: base.join("\n"), scenarios });
 }
 
 // Split a style body on top-level commas, ignoring commas nested in () [] {}.
@@ -110,7 +166,7 @@ function directQty(cell: Cell): Qty | null {
   return null;
 }
 
-function inferFormat(cells: Cell[]): RowFormat {
+export function inferFormat(cells: Cell[]): RowFormat {
   let pct = false;
   for (const c of cells) {
     const q = directQty(c);
@@ -121,15 +177,7 @@ function inferFormat(cells: Cell[]): RowFormat {
   return pct ? "percent" : "number";
 }
 
-export function parseSheet(src: string): Result<Sheet, string> {
-  const { title, raws } = scanRaw(src);
-  const names = new Set<string>();
-  for (const r of raws) {
-    if (BUILTINS.has(r.name)) return err(`row name '${r.name}' is reserved`);
-    if (names.has(r.name)) return err(`duplicate row '${r.name}'`);
-    names.add(r.name);
-  }
-  const ctx: ExprCtx = { names };
+function buildRows(raws: RawRow[], ctx: ExprCtx): Result<Row[], string> {
   const rows: Row[] = [];
   for (const r of raws) {
     const cells: Cell[] = [];
@@ -150,5 +198,38 @@ export function parseSheet(src: string): Result<Sheet, string> {
       styleSrc: r.style,
     });
   }
-  return ok({ title, rows });
+  return ok(rows);
+}
+
+export function parseSheet(src: string): Result<Sheet, string> {
+  const split = splitScenarios(src);
+  if (!split.ok) return split;
+  const { title, raws } = scanRaw(split.value.base);
+  const names = new Set<string>();
+  for (const r of raws) {
+    if (BUILTINS.has(r.name)) return err(`row name '${r.name}' is reserved`);
+    if (names.has(r.name)) return err(`duplicate row '${r.name}'`);
+    names.add(r.name);
+  }
+  const ctx: ExprCtx = { names };
+  const rows = buildRows(raws, ctx);
+  if (!rows.ok) return rows;
+
+  // Same-named blocks merge; each override row must name an existing base row.
+  const byName = new Map<string, Scenario>();
+  for (const sc of split.value.scenarios) {
+    const inner = scanRaw(sc.inner).raws;
+    const seen = new Set<string>();
+    for (const r of inner) {
+      if (!names.has(r.name)) return err(`scenario '#${sc.name}' overrides unknown row '${r.name}'`);
+      if (seen.has(r.name)) return err(`scenario '#${sc.name}' duplicates row '${r.name}'`);
+      seen.add(r.name);
+    }
+    const orows = buildRows(inner, ctx);
+    if (!orows.ok) return err(`in scenario '#${sc.name}': ${orows.error}`);
+    const target = byName.get(sc.name) ?? { name: sc.name, rows: [] };
+    target.rows.push(...orows.value);
+    byName.set(sc.name, target);
+  }
+  return ok({ title, rows: rows.value, scenarios: [...byName.values()] });
 }

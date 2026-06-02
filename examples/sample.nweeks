@@ -1,4 +1,4 @@
-# Cashflow Example
+// === Cashflow Example ===
 
 // --- Demand ---
 Base Demand     | = grow(1000/mo, +5%/mo, 20mo)
@@ -18,3 +18,13 @@ Net Flow        {fg: value<0 ? crimson : seagreen}  | = Gross Revenue - COGS - O
 // --- Cash ---
 Ending Cash     {bg: mix(white, seagreen, value/200k), line: teal}  | = 50000 + Net Flow | = Ending Cash[-1] + Net Flow
 Cumulative Flow {line: slateblue}                    | = cumulative(Net Flow)
+
+#bull {
+  Base Demand   | = grow(1000/mo, +9%/mo, 20mo)
+  Unit Price    | = hold($2.95)
+}
+
+#bear {
+  Base Demand   | = grow(1000/mo, +1%/mo, 20mo)
+  COGS per Unit | = hold($1.20)
+}

@@ -8,7 +8,7 @@ const WPM = 52 / 12;
 const approx = (a: number, b: number, eps = 1e-4): void => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 
 function row(src: string, name: string, weeks = 13): number[] {
-  const r = render(src, weeks);
+  const r = render(src, weeks, null);
   assert.ok(r.ok, r.ok ? "" : r.error);
   const found = r.value.rows.find((x) => x.name === name);
   assert.ok(found, `row ${name} missing`);
@@ -53,7 +53,7 @@ assert.deepEqual(row("F | = hold(10)\nS | = sum(F, -1, 0)", "S").slice(0, 2), [1
 assert.deepEqual(row("P | = hold(2)\nQ | = hold(3)\nR | = P * Q", "R").slice(0, 3), [6, 6, 6]);
 
 // a cycle is reported, not hung
-const cyc = render("A | = B\nB | = A", 3);
+const cyc = render("A | = B\nB | = A", 3, null);
 assert.equal(cyc.ok, false);
 
 // seeded randomness is deterministic, bounded, and per-seed distinct
@@ -78,7 +78,7 @@ approx(row("X | = 5 > 3 ? 10 : 20", "X")[0], 10);
 approx(row("X | = 5 < 3 ? 10 : 20", "X")[0], 20);
 
 function styled(src: string, name: string, weeks = 4): RenderedRow {
-  const r = render(src, weeks);
+  const r = render(src, weeks, null);
   assert.ok(r.ok, r.ok ? "" : r.error);
   const found = r.value.rows.find((x) => x.name === name);
   assert.ok(found, `row ${name} missing`);

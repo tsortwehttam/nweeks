@@ -13,10 +13,12 @@ export type EngineState = {
   error: string | null;
 };
 
-export function buildState(source: string, weeks: number): EngineState {
+export function buildState(source: string, weeks: number, scenario: string | null): EngineState {
   const sheet = parseSheet(source);
   if (!sheet.ok) return { source, weeks, sheet: null, grid: null, error: sheet.error };
-  const grid = renderGrid(sheet.value, weeks);
+  // A scenario the user picked may vanish on edit; fall back to base instead of erroring.
+  const active = sheet.value.scenarios.some((s) => s.name === scenario) ? scenario : null;
+  const grid = renderGrid(sheet.value, weeks, active);
   if (!grid.ok) return { source, weeks, sheet: sheet.value, grid: null, error: grid.error };
   return { source, weeks, sheet: sheet.value, grid: grid.value, error: null };
 }

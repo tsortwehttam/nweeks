@@ -4,13 +4,18 @@
   "scopeName": "source.nweeks",
   "fileTypes": ["nweeks"],
   "patterns": [
+    { "include": "#title" },
     { "include": "#section" },
     { "include": "#comment" },
-    { "include": "#title" },
+    { "include": "#scenario" },
     { "include": "#row-label" },
     { "include": "#expression" }
   ],
   "repository": {
+    "title": {
+      "name": "markup.heading.title.nweeks",
+      "match": "^\\s*//\\s*={2,}.*$"
+    },
     "section": {
       "name": "markup.heading.section.nweeks",
       "match": "^\\s*//\\s*-{2,}.*$"
@@ -19,9 +24,13 @@
       "name": "comment.line.double-slash.nweeks",
       "match": "//.*$"
     },
-    "title": {
-      "name": "markup.heading.title.nweeks",
-      "match": "^\\s*#.*$"
+    "scenario": {
+      "match": "^\\s*(#)([A-Za-z_][A-Za-z0-9_-]*)\\s*(\\{)?",
+      "captures": {
+        "1": { "name": "punctuation.definition.scenario.nweeks" },
+        "2": { "name": "entity.name.section.scenario.nweeks" },
+        "3": { "name": "punctuation.section.block.begin.nweeks" }
+      }
     },
     "row-label": {
       "match": "^\\s*([A-Za-z_][^|\\n]*?)\\s*(?=\\|)",

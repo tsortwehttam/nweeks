@@ -78,6 +78,10 @@ function Cell({
   style,
   kind,
   raw,
+  selected,
+  editing,
+  onSelect,
+  onEditDone,
   onText,
   onValue,
 }: {
@@ -86,35 +90,40 @@ function Cell({
   style: CellStyle;
   kind: CellKind;
   raw: string;
+  selected: boolean;
+  editing: boolean;
+  onSelect: () => void;
+  onEditDone: (move: boolean) => void;
   onText: (t: string) => void;
   onValue: (v: number) => void;
 }) {
   const td = useRef<HTMLTableCellElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [edit, setEdit] = useState(false);
   const [t, setT] = useState("");
   const [box, setBox] = useState<DOMRect | null>(null);
   const seed = useRef("");
 
-  function enter() {
-    if (!td.current) return;
+  useEffect(() => {
+    if (!editing || !td.current) return;
     seed.current = raw || rawFromVal(value);
     setT(seed.current);
     setBox(td.current.getBoundingClientRect());
-    setEdit(true);
-  }
-  function close(commitIt: boolean) {
-    setEdit(false);
-    if (commitIt && t !== seed.current) onText(t);
-  }
+  }, [editing]);
 
   useEffect(() => {
-    if (edit) input.current?.select();
-  }, [edit]);
+    if (editing && box) input.current?.select();
+  }, [editing, box]);
+
+  function close(commitIt: boolean, move: boolean) {
+    if (commitIt && t !== seed.current) onText(t);
+    setBox(null);
+    onEditDone(move);
+  }
 
   function onDown(e: React.PointerEvent) {
-    if (edit) return;
+    if (editing) return;
     e.preventDefault();
+    onSelect();
     const startX = e.clientX;
     const startV = value;
     const step = stepFor(startV);
@@ -127,7 +136,6 @@ function Cell({
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      if (!moved) enter();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -141,13 +149,13 @@ function Cell({
   return (
     <td
       ref={td}
-      className={`cell fx-${kind}`}
+      className={`cell fx-${kind}${selected ? " sel" : ""}`}
       style={{ color: style.fg ?? undefined, background: style.bg ?? undefined }}
       title={raw || undefined}
       onPointerDown={onDown}
     >
       <span className="cell-val">{fmtDisplay(value, fmt)}</span>
-      {edit && box
+      {editing && box
         ? createPortal(
             <input
               ref={input}
@@ -157,15 +165,15 @@ function Cell({
               spellCheck={false}
               autoFocus
               onChange={(e) => setT(e.target.value)}
-              onBlur={() => close(true)}
+              onBlur={() => close(true, false)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  close(true);
+                  close(true, true);
                 }
                 if (e.key === "Escape") {
                   e.preventDefault();
-                  close(false);
+                  close(false, false);
                 }
               }}
             />,
@@ -179,15 +187,19 @@ function Cell({
 export function App({ initialSource }: { initialSource: string }) {
   const [source, setSource] = useState(initialSource);
   const [weeks, setWeeks] = useState(13);
+  const [scenario, setScenario] = useState<string | null>(null);
   // Rows marked with a leading `*` plot by default.
   const [selected, setSelected] = useState<string[]>(
-    () => buildState(initialSource, 13).grid?.rows.filter((r) => r.chart).map((r) => r.name) ?? [],
+    () => buildState(initialSource, 13, null).grid?.rows.filter((r) => r.chart).map((r) => r.name) ?? [],
   );
   const [editErr, setEditErr] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [newCell, setNewCell] = useState("");
   const [mode, setMode] = useState<"table" | "code">("table");
-  const state = useMemo(() => buildState(source, weeks), [source, weeks]);
+  const [normalize, setNormalize] = useState(true);
+  const [sel, setSel] = useState<{ i: number; w: number } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const state = useMemo(() => buildState(source, weeks, scenario), [source, weeks, scenario]);
   // Keep the last successful render so a parse/eval error shows what it can
   // instead of blanking the page.
   const lastGood = useRef<{ sheet: Sheet; grid: RenderedGrid } | null>(null);
@@ -195,10 +207,40 @@ export function App({ initialSource }: { initialSource: string }) {
   const sheet = state.sheet ?? lastGood.current?.sheet ?? null;
   const grid = state.grid ?? lastGood.current?.grid ?? null;
   const error = state.error ?? editErr;
-  const { widthOf, isSel, onHeadClick, onResizeStart } = useColWidths();
+  const { widthOf, isSel, onHeadClick, onResizeStart, squish, toggleSquish } = useColWidths(grid?.weeks ?? 0);
   const chart = useChartHeight();
   const sync = useScrollSync();
   const weekW = Array.from({ length: grid?.weeks ?? 0 }, (_, w) => widthOf(w + 1));
+
+  // Sheets-style single-cell navigation: arrows/Tab move the selection, Enter
+  // opens the cell editor. Inactive while editing or off the table view.
+  useEffect(() => {
+    if (mode !== "table" || !sel || editing || !grid) return;
+    const R = grid.rows.length;
+    const C = grid.weeks;
+    function onKey(e: KeyboardEvent) {
+      const el = document.activeElement;
+      if (el && /^(input|textarea|select)$/i.test(el.tagName)) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        return setEditing(true);
+      }
+      let { i, w } = sel!;
+      if (e.key === "ArrowUp") i -= 1;
+      else if (e.key === "ArrowDown") i += 1;
+      else if (e.key === "ArrowLeft") w -= 1;
+      else if (e.key === "ArrowRight") w += 1;
+      else if (e.key === "Tab") {
+        w += e.shiftKey ? -1 : 1;
+        if (w >= C) (w = 0), (i += 1);
+        if (w < 0) (w = C - 1), (i -= 1);
+      } else return;
+      e.preventDefault();
+      setSel({ i: Math.max(0, Math.min(R - 1, i)), w: Math.max(0, Math.min(C - 1, w)) });
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, sel, editing, grid]);
 
   function toggle(name: string) {
     setSelected((s) => (s.includes(name) ? s.filter((n) => n !== name) : [...s, name]));
@@ -237,13 +279,43 @@ export function App({ initialSource }: { initialSource: string }) {
     <div className="app">
       <header className="bar">
         <span className="brand">📅 nweeks</span>
-        {grid?.title ? <span className="title"># {grid.title}</span> : null}
+        {grid?.title ? <span className="title">{grid.title}</span> : null}
+        {sheet && sheet.scenarios.length ? (
+          <select
+            className="scenario"
+            value={scenario ?? ""}
+            onChange={(e) => setScenario(e.target.value || null)}
+          >
+            <option value="">Base</option>
+            {sheet.scenarios.map((s) => (
+              <option key={s.name} value={s.name}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {error ? (
           <span className="bar-error" title={error}>
             {error}
           </span>
         ) : null}
         <span className="spacer" />
+        <span className="view-ctl">
+          <button
+            className={squish ? "on" : ""}
+            title="Fit all columns within the window"
+            onClick={toggleSquish}
+          >
+            ⇔ Fit
+          </button>
+          <button
+            className={normalize ? "on" : ""}
+            title="Scale each line to its own min/max"
+            onClick={() => setNormalize((n) => !n)}
+          >
+            ≁ Scale
+          </button>
+        </span>
         <label className="weeks">
           weeks
           <input type="range" min={1} max={104} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} />
@@ -267,6 +339,7 @@ export function App({ initialSource }: { initialSource: string }) {
             headW={widthOf(0)}
             height={chart.height}
             scrollRef={sync.b}
+            normalize={normalize}
           />
         ) : null}
         <div className="vsplit" onPointerDown={chart.onResizeStart} />
@@ -327,6 +400,16 @@ export function App({ initialSource }: { initialSource: string }) {
                               style={r.style.cells[w]}
                               kind={r.kinds[w]}
                               raw={rawAt(sheet, i, w)}
+                              selected={sel?.i === i && sel?.w === w}
+                              editing={editing && sel?.i === i && sel?.w === w}
+                              onSelect={() => {
+                                setSel({ i, w });
+                                setEditing(false);
+                              }}
+                              onEditDone={(move) => {
+                                setEditing(false);
+                                if (move) setSel({ i: Math.min((grid?.rows.length ?? 1) - 1, i + 1), w });
+                              }}
                               onText={(text) => commitCell(i, w, text)}
                               onValue={(nv) => setCellValue(i, w, nv)}
                             />

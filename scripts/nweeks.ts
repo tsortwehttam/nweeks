@@ -17,10 +17,14 @@ const argv = yargs(hideBin(process.argv))
     y
       .positional("file", { type: "string", demandOption: true })
       .option("weeks", { type: "number", default: DEFAULT_WEEKS, alias: "w" })
+      .option("scenario", { type: "string", alias: "s" })
       .option("out", { type: "string", alias: "o" }),
   )
   .command("eval <file>", "render to a readable table", (y) =>
-    y.positional("file", { type: "string", demandOption: true }).option("weeks", { type: "number", default: DEFAULT_WEEKS, alias: "w" }),
+    y
+      .positional("file", { type: "string", demandOption: true })
+      .option("weeks", { type: "number", default: DEFAULT_WEEKS, alias: "w" })
+      .option("scenario", { type: "string", alias: "s" }),
   )
   .command("parse <file>", "print the parsed sheet as JSON", (y) =>
     y.positional("file", { type: "string", demandOption: true }),
@@ -55,7 +59,8 @@ if (cmd === "serve") {
     process.exit(0);
   }
   const weeks = Number((argv as { weeks?: number }).weeks ?? DEFAULT_WEEKS);
-  const grid = renderGrid(sheet.value, weeks);
+  const scenario = (argv as { scenario?: string }).scenario ?? null;
+  const grid = renderGrid(sheet.value, weeks, scenario);
   if (!grid.ok) {
     console.error(`render error: ${grid.error}`);
     process.exit(1);

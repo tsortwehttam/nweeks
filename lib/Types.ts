@@ -87,8 +87,17 @@ export const RowSchema = z.object({
 });
 export type Row = z.infer<typeof RowSchema>;
 
+// A named bag of row overrides applied before rendering; rows must reference
+// existing base rows (override-only). Overlay merge happens in ScenarioUtils.
+export const ScenarioSchema = z.object({
+  name: z.string(),
+  rows: z.array(RowSchema),
+});
+export type Scenario = z.infer<typeof ScenarioSchema>;
+
 export const SheetSchema = z.object({
   title: z.string().nullable(),
   rows: z.array(RowSchema),
+  scenarios: z.array(ScenarioSchema).default([]),
 });
 export type Sheet = z.infer<typeof SheetSchema>;

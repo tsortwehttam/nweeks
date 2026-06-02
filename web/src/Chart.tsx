@@ -32,6 +32,7 @@ export function Chart({
   headW,
   height,
   scrollRef,
+  normalize,
 }: {
   grid: RenderedGrid;
   selected: string[];
@@ -39,6 +40,7 @@ export function Chart({
   headW: number;
   height: number;
   scrollRef: React.RefObject<HTMLDivElement | null>;
+  normalize: boolean;
 }) {
   const [hover, setHover] = useState<number | null>(null);
 
@@ -58,12 +60,24 @@ export function Chart({
   const cx = (w: number) => left[w] + (weekW[w] ?? 80) / 2;
 
   const plotH = Math.max(1, height - PAD_TOP - PAD_BOTTOM);
-  const vals = series.flatMap((s) => (s.row ? s.row.values.slice(0, grid.weeks) : [])).filter(Number.isFinite);
-  const lo = vals.length ? Math.min(...vals, 0) : 0;
-  let hi = vals.length ? Math.max(...vals, 0) : 1;
-  if (hi === lo) hi = lo + 1;
-  const y = (v: number) => PAD_TOP + (1 - (v - lo) / (hi - lo)) * plotH;
-  const ticks = Array.from({ length: Y_TICKS + 1 }, (_, k) => lo + ((hi - lo) * k) / Y_TICKS);
+  // Map a [lo,hi] range to a y(value) projector over the plot area.
+  function scaleOf(nums: number[], padZero: boolean) {
+    const ns = nums.filter(Number.isFinite);
+    const lo = ns.length ? Math.min(...ns, ...(padZero ? [0] : [])) : 0;
+    let hi = ns.length ? Math.max(...ns, ...(padZero ? [0] : [])) : 1;
+    if (hi === lo) hi = lo + 1;
+    return { lo, hi, y: (v: number) => PAD_TOP + (1 - (v - lo) / (hi - lo)) * plotH };
+  }
+
+  const global = scaleOf(
+    series.flatMap((s) => (s.row ? s.row.values.slice(0, grid.weeks) : [])),
+    true,
+  );
+  // Normalized: each line gets its own full-height scale, so the shared y-axis
+  // ticks are meaningless and the gutter is hidden.
+  const scaleFor = (s: (typeof series)[number]) =>
+    normalize && s.row ? scaleOf(s.row.values.slice(0, grid.weeks), false) : global;
+  const ticks = Array.from({ length: Y_TICKS + 1 }, (_, k) => global.lo + ((global.hi - global.lo) * k) / Y_TICKS);
 
   function onMove(e: React.MouseEvent<SVGSVGElement>) {
     const x = e.nativeEvent.offsetX;
@@ -86,9 +100,11 @@ export function Chart({
           <div className="chart-empty">Toggle rows on the right to plot them.</div>
         ) : (
           <svg width={contentW} height={height} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
-            {ticks.map((t, k) => (
-              <line key={`h${k}`} x1={headW} x2={contentW} y1={y(t)} y2={y(t)} stroke="#eee" />
-            ))}
+            {!normalize
+              ? ticks.map((t, k) => (
+                  <line key={`h${k}`} x1={headW} x2={contentW} y1={global.y(t)} y2={global.y(t)} stroke="#eee" />
+                ))
+              : null}
             {left.map((l, w) => (
               <line key={`v${w}`} x1={l} x2={l} y1={PAD_TOP} y2={PAD_TOP + plotH} stroke="#f3f4f6" />
             ))}
@@ -101,7 +117,7 @@ export function Chart({
                   strokeWidth={s.weight}
                   d={s.row.values
                     .slice(0, grid.weeks)
-                    .map((v, w) => `${w ? "L" : "M"}${cx(w)},${y(v)}`)
+                    .map((v, w) => `${w ? "L" : "M"}${cx(w)},${scaleFor(s).y(v)}`)
                     .join(" ")}
                 />
               ) : null,
@@ -111,7 +127,7 @@ export function Chart({
                 <line x1={cx(hover)} x2={cx(hover)} y1={PAD_TOP} y2={PAD_TOP + plotH} stroke="#9ca3af" strokeDasharray="3 3" />
                 {series.map((s) =>
                   s.row && Number.isFinite(s.row.values[hover]) ? (
-                    <circle key={`d${s.name}`} cx={cx(hover)} cy={y(s.row.values[hover])} r={3} fill={s.color} />
+                    <circle key={`d${s.name}`} cx={cx(hover)} cy={scaleFor(s).y(s.row.values[hover])} r={3} fill={s.color} />
                   ) : null,
                 )}
               </>
@@ -120,11 +136,11 @@ export function Chart({
         )}
       </div>
 
-      {selected.length > 0 ? (
+      {selected.length > 0 && !normalize ? (
         <svg className="chart-gutter" width={headW} height={height}>
           <rect x={0} y={0} width={headW} height={height} fill="var(--panel)" />
           {ticks.map((t, k) => (
-            <text key={k} x={headW - 6} y={y(t) + 3} textAnchor="end" fontSize={11} fill="#6b7280">
+            <text key={k} x={headW - 6} y={global.y(t) + 3} textAnchor="end" fontSize={11} fill="#6b7280">
               {fmtTick(t)}
             </text>
           ))}

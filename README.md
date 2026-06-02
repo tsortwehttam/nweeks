@@ -72,6 +72,22 @@ See **[docs/SYNTAX.md](docs/SYNTAX.md)** for the full reference.
 
 `grow`/`linear`/`ramp` take `(start, rate, until?)`. `until` levels the value off; omit it to grow forever. Wrap any of them in `front()`/`back()` to make the evolving amount land as a lump.
 
+## Scenarios
+
+Explore what-ifs without forking the file. A `#name { … }` block overrides existing rows; the whole model recomputes against the new values.
+
+```
+Unit Price | = hold($2.50)
+Base Demand | = grow(1000/mo, +5%/mo, 20mo)
+
+#bull { Base Demand | = grow(1000/mo, +9%/mo, 20mo) }
+#bear { Unit Price  | = hold($2.10) }
+```
+
+Render the base, or pick a scenario with `--scenario bull` (CLI) or the header dropdown (web UI). Scenarios may only override **existing** rows; an empty override cell inherits the base. See **[docs/SYNTAX.md](docs/SYNTAX.md#scenarios)**.
+
+> **Note:** the title line is `// === Title ===` (the `#` sigil now starts a scenario).
+
 ## Web UI
 
 `yarn nweeks serve model.nweeks` opens a live grid above a line chart. Click any cell to edit its source (`42`, `= A * B`, `= grow(...)`); blur/Enter commits, Esc cancels. Drag a cell left/right to scrub its value like a slider (writing a one-week override). Cell and line colors come from each row's optional `{…}` style block ([Styling](docs/SYNTAX.md#styling)). A small corner triangle marks **formula** cells and filled-forward **derived** values read dimmer, so authored vs computed cells are distinguishable at a glance. **Add row** appends a row from a name and first cell. Toggle a row's checkbox to plot it; the horizon slider re-renders for any number of weeks. Drag column headers (Shift/⌘-click for multiple) to resize. The download button exports `.csv` (raw values) or `.nweeks` (source). External edits to the file hot-reload.

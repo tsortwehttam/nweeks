@@ -1,15 +1,19 @@
 # nweeks syntax
 
-An `.nweeks` file is a UTF-8 text grid. Lines are one of: a comment, a section header, a title, or a row.
+An `.nweeks` file is a UTF-8 text grid. Lines are one of: a comment, a title, a section header, a row, or a scenario block.
 
 ```
-# Title line (optional, first '#' line wins)
+// === Title line ===        (optional, first one wins)
 
 // a comment
 
-// --- section name ---     (groups following rows in the table / UI)
+// --- section name ---       (groups following rows in the table / UI)
 
 Row Label {style} | cell | cell | cell ...
+
+#scenarioName {               (what-if overrides — see Scenarios)
+  Row Label | cell | cell ...
+}
 ```
 
 The `{style}` block on a row is optional — see [Styling](#styling). A leading `*` on the label marks the row to be **plotted on the chart by default** (`*Gross Revenue | …`).
@@ -154,11 +158,39 @@ preserved across edits.
 - **`shade(c, t)`** — `t > 0` lightens toward white, `t < 0` darkens toward black.
 - **`alpha(c, a)`** — set opacity (0–1).
 
+## Scenarios
+
+A scenario is a named bag of **row overrides** for what-if analysis. It overlays
+its cells onto the base sheet before evaluation; dependent rows recompute against
+the new values.
+
+```
+Price | = hold($2)
+Units | = hold(100)
+Rev   | = Price * Units
+
+#optimistic {
+  Price | = hold($3)        # overrides the base rule
+}
+#downturn {
+  Units | = grow(100, -2%/mo)
+}
+```
+
+- A scenario may only **override existing rows** — naming an unknown row is an error.
+- Merge is **sparse overlay** by week: a non-empty override cell wins; an empty cell
+  inherits the base. (Overriding a single week with a bare value replaces only that
+  cell — to change the forward-filling rule, override with a `=` formula.)
+- Blocks with the same name merge. Section, format, chart flag, and style come from
+  the base row.
+- Render a scenario with `--scenario <name>` (CLI) or the picker in the web UI;
+  omit it for the base model.
+
 ## CLI
 
 ```
-nweeks render <file> [--weeks N] [--out file]   # CSV (default 13 weeks, stdout)
-nweeks eval   <file> [--weeks N]                # aligned table
-nweeks parse  <file>                            # parsed sheet as JSON
-nweeks serve  <file>                            # live web UI
+nweeks render <file> [--weeks N] [--scenario name] [--out file]   # CSV (default 13 weeks, stdout)
+nweeks eval   <file> [--weeks N] [--scenario name]                # aligned table
+nweeks parse  <file>                                              # parsed sheet as JSON
+nweeks serve  <file>                                              # live web UI
 ```

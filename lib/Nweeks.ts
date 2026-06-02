@@ -8,14 +8,15 @@ export type { ExprCtx } from "./ExprParser";
 export { renderGrid } from "./Evaluator";
 export type { RenderedGrid, RenderedRow } from "./Evaluator";
 export { toCsv, toTable, toSource, fmtDisplay, fmtNum } from "./Render";
-export type { Sheet, Row, Cell, Expr, Qty } from "./Types";
+export { applyScenario } from "./ScenarioUtils";
+export type { Sheet, Row, Cell, Expr, Qty, Scenario } from "./Types";
 
 export const DEFAULT_WEEKS = 13;
 
-export function render(src: string, weeks: number): Result<RenderedGrid, string> {
+export function render(src: string, weeks: number, scenario: string | null): Result<RenderedGrid, string> {
   const sheet = parseSheet(src);
   if (!sheet.ok) return err(sheet.error);
-  return renderGrid(sheet.value, weeks);
+  return renderGrid(sheet.value, weeks, scenario);
 }
 
 export { ok, err };

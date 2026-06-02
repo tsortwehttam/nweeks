@@ -1,16 +1,37 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 const MIN = 80;
+const FIT_MIN = 24;
 const DEFAULT_HEAD = 180;
 const DEFAULT_COL = 80;
 
-export function useColWidths() {
+export function useColWidths(weeks: number) {
   const [widths, setWidths] = useState<Record<number, number>>({});
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [squish, setSquish] = useState(true);
+  const [vw, setVw] = useState(window.innerWidth);
   const anchor = useRef<number | null>(null);
 
-  const widthOf = (i: number) => widths[i] ?? (i === 0 ? DEFAULT_HEAD : DEFAULT_COL);
+  useEffect(() => {
+    const onResize = () => setVw(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Squish ignores stored/min widths and divides the viewport so every column
+  // fits at once; untoggling clears overrides back to the defaults.
+  const headW = widths[0] ?? DEFAULT_HEAD;
+  const fitCol = Math.max(FIT_MIN, (vw - headW) / Math.max(1, weeks));
+  const widthOf = (i: number) =>
+    squish && i > 0 ? fitCol : widths[i] ?? (i === 0 ? DEFAULT_HEAD : DEFAULT_COL);
   const isSel = (i: number) => selected.has(i);
+
+  function toggleSquish() {
+    setSquish((s) => {
+      if (s) setWidths({});
+      return !s;
+    });
+  }
 
   function onHeadClick(i: number) {
     return (e: React.MouseEvent) => {
@@ -61,5 +82,5 @@ export function useColWidths() {
     };
   }
 
-  return { widthOf, isSel, onHeadClick, onResizeStart };
+  return { widthOf, isSel, onHeadClick, onResizeStart, squish, toggleSquish };
 }

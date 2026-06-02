@@ -4,6 +4,7 @@ import { Period, weeksPer } from "./Periods";
 import { FNS } from "./Functions";
 import { COLOR_FNS, isColor, tint, toCss } from "./Colors";
 import { PROJECTION_FORMS, WINDOW_FORMS, DISTRIBUTION_FORMS } from "./Forms";
+import { applyScenario } from "./ScenarioUtils";
 
 type Env = {
   rows: Map<string, Row>;
@@ -347,10 +348,13 @@ function resolveStyle(env: Env, style: Style, values: number[]): Result<RowStyle
   return ok({ cells, line: line ? toCss(line) : null, weight });
 }
 
-export function renderGrid(sheet: Sheet, weeks: number): Result<RenderedGrid, string> {
-  const env = makeEnv(sheet);
+export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null): Result<RenderedGrid, string> {
+  const applied = scenario ? applyScenario(sheet, scenario) : ok(sheet);
+  if (!applied.ok) return applied;
+  const sh = applied.value;
+  const env = makeEnv(sh);
   const rows: RenderedRow[] = [];
-  for (const row of sheet.rows) {
+  for (const row of sh.rows) {
     const values: number[] = [];
     const kinds: CellKind[] = [];
     for (let w = 0; w < weeks; w += 1) {
@@ -363,5 +367,5 @@ export function renderGrid(sheet: Sheet, weeks: number): Result<RenderedGrid, st
     if (!style.ok) return err(`in row '${row.name}' style: ${style.error}`);
     rows.push({ name: row.name, section: row.section, format: row.format, chart: row.chart, values, kinds, style: style.value });
   }
-  return ok({ title: sheet.title, weeks, rows });
+  return ok({ title: sh.title, weeks, rows });
 }
