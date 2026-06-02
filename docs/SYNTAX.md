@@ -24,6 +24,7 @@ The `{style}` block on a row is optional — see [Styling](#styling). A leading 
 - Columns after the label are **weeks**, left to right: week 0 (the current week), week 1, week 2, …
 - Row labels are referenced verbatim in formulas; the longest registered name wins. Operator symbols are allowed in labels (`Supplies & Storage`, `Foo/Bar`) — a name is matched against the source first, so the symbol reads as a reference only when such a row exists, otherwise it stays an operator (`A / B` still divides). Reserved delimiters can't appear in a label: `|` (cell separator), `{` `}` (style block), `[` `]` (time offset), and a leading `*` (chart flag). Don't start a label with a digit (it lexes as a number).
 - A row may declare far fewer cells than you render; the last forward-filling rule extends to the horizon.
+- **Hidden rows**: a label beginning with `_` (e.g. `_Debt Draws`) is a hidden row — it still evaluates and is referenceable in formulas (by its full name, `_Debt Draws`), but is omitted from the table, CSV, and chart. Use it for intermediate/scratch calculations you don't want cluttering the output.
 
 ## Cell kinds
 
@@ -58,6 +59,7 @@ How a cadenced amount lands across the weeks of its period:
 |------|---------|--------|
 | `spread(x)` | `even` | even across the period (the default for any cadenced value) |
 | `front(x)` | `atStart` | whole amount on the **first** week of each period |
+| `mid(x)` | `atMid` | whole amount on the **middle** week of each period (e.g. mid-month) |
 | `back(x)` | `atEnd` | whole amount on the **last** week of each period |
 
 `x` is a cadenced quantity or a projection primitive:

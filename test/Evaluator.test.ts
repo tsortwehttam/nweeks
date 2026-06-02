@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { render } from "../lib/Nweeks";
 import { RenderedRow } from "../lib/Evaluator";
-import { toSource } from "../lib/Render";
+import { toSource, toTable } from "../lib/Render";
 import { parseSheet } from "../lib/SheetParser";
 
 const WPM = 52 / 12;
@@ -36,6 +36,15 @@ const fr = row("X | = front($300/mo)", "X");
 approx(fr[0], 300);
 approx(fr[1], 0);
 
+// mid lands the whole amount on the middle week of each period (months: W2, W6)
+const md = row("X | = mid($300/mo)", "X");
+assert.deepEqual([md[0], md[1], md[2], md[3], md[6]], [0, 0, 300, 0, 300]);
+approx(md.reduce((a, b) => a + b, 0) / md.length, 300 / WPM);
+
+// back lands the whole amount on the last week of each period
+const bk = row("X | = back($300/mo)", "X");
+assert.deepEqual([bk[0], bk[3], bk[8]], [0, 300, 300]);
+
 // bare value overrides one cell; the projection resumes after it
 const ov = row("X | = hold(5) | | 99", "X");
 assert.deepEqual(ov.slice(0, 4), [5, 5, 99, 5]);
@@ -55,6 +64,14 @@ assert.deepEqual(row("P | = hold(2)\nQ | = hold(3)\nR | = P * Q", "R").slice(0, 
 // a cycle is reported, not hung
 const cyc = render("A | = B\nB | = A", 3, null);
 assert.equal(cyc.ok, false);
+
+// a `_`-prefixed row computes and is referenceable but is flagged hidden
+const hid = render("_Helper | = hold(100)\nVisible | = _Helper * 2", 2, null);
+assert.ok(hid.ok, hid.ok ? "" : hid.error);
+const helper = hid.value.rows.find((r) => r.name === "_Helper");
+assert.ok(helper && helper.hidden && helper.values[0] === 100);
+assert.deepEqual(hid.value.rows.find((r) => r.name === "Visible")?.values.slice(0, 2), [200, 200]);
+assert.ok(!toTable(hid.value).includes("_Helper"));
 
 // seeded randomness is deterministic, bounded, and per-seed distinct
 const r1 = row("R | = rand(week, 10, 20)", "R", 8);

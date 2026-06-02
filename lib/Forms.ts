@@ -6,7 +6,7 @@ export const PROJECTION_FORMS = new Set(["grow", "linear", "hold", "ramp"]);
 export const WINDOW_FORMS = new Set(["sum", "avg", "count", "lowest", "highest", "cumulative", "prev", "delta"]);
 
 // Distribution wrappers map a period-denominated quantity onto weeks. `spread`
-// (the default) divides evenly; `front`/`back` land the whole amount on the
-// first/last week of each period.
-export const DISTRIBUTION_FORMS = new Set(["spread", "even", "front", "atStart", "back", "atEnd"]);
+// (the default) divides evenly; `front`/`mid`/`back` land the whole amount on
+// the first/middle/last week of each period.
+export const DISTRIBUTION_FORMS = new Set(["spread", "even", "front", "atStart", "mid", "atMid", "back", "atEnd"]);
 

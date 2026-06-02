@@ -84,7 +84,7 @@ function evalNum(env: Env, expr: Expr, ctx: Ctx): Result<number, string> {
 }
 
 type PeriodValue = { value: number; period: Period | null };
-type Pattern = "spread" | "front" | "back";
+type Pattern = "spread" | "front" | "mid" | "back";
 
 function readQty(e: Expr): Result<Qty, string> {
   if (e.kind === "qty") return ok(e.qty);
@@ -138,11 +138,23 @@ function isPeriodEnd(w: number, wpm: number): boolean {
   return false;
 }
 
+// The middle week of the period containing `w`: period m spans [round(m·wpm),
+// round((m+1)·wpm)); its mid is the start plus half the period's week count.
+function isPeriodMid(w: number, wpm: number): boolean {
+  let m = Math.floor((w + 0.5) / wpm);
+  while (Math.round(m * wpm) > w) m -= 1;
+  while (Math.round((m + 1) * wpm) <= w) m += 1;
+  const s = Math.round(m * wpm);
+  const e = Math.round((m + 1) * wpm);
+  return w === s + Math.floor((e - s) / 2);
+}
+
 function distribute(pattern: Pattern, pv: PeriodValue, w: number): number {
   if (pv.period === null) return pv.value;
   const wpm = weeksPer(pv.period);
   if (pattern === "spread" || wpm <= 1) return pv.value / wpm;
   if (pattern === "front") return isPeriodStart(w, wpm) ? pv.value : 0;
+  if (pattern === "mid") return isPeriodMid(w, wpm) ? pv.value : 0;
   return isPeriodEnd(w, wpm) ? pv.value : 0;
 }
 
@@ -256,7 +268,13 @@ function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<Value, string> {
     const pv = evalPeriodValue(env, expr.args[0], ctx);
     if (!pv.ok) return pv;
     const pat: Pattern =
-      expr.name === "front" || expr.name === "atStart" ? "front" : expr.name === "back" || expr.name === "atEnd" ? "back" : "spread";
+      expr.name === "front" || expr.name === "atStart"
+        ? "front"
+        : expr.name === "mid" || expr.name === "atMid"
+          ? "mid"
+          : expr.name === "back" || expr.name === "atEnd"
+            ? "back"
+            : "spread";
     return ok(distribute(pat, pv.value, ctx.w));
   }
   if (PROJECTION_FORMS.has(expr.name)) {
@@ -295,6 +313,7 @@ export type RenderedRow = {
   section: string | null;
   format: Row["format"];
   chart: boolean;
+  hidden: boolean;
   values: number[];
   kinds: CellKind[];
   style: RowStyle;
@@ -374,7 +393,7 @@ export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null,
     }
     const style = resolveStyle(env, row.style, values);
     if (!style.ok) return err(`in row '${row.name}' style: ${style.error}`);
-    rows.push({ name: row.name, section: row.section, format: row.format, chart: row.chart, values, kinds, style: style.value });
+    rows.push({ name: row.name, section: row.section, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, style: style.value });
   }
   return ok({ title: sh.title, weeks, rows });
 }

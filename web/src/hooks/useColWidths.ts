@@ -5,10 +5,10 @@ const FIT_MIN = 24;
 const DEFAULT_HEAD = 180;
 const DEFAULT_COL = 80;
 
-export function useColWidths(weeks: number) {
+export function useColWidths(weeks: number, initialSquish = true) {
   const [widths, setWidths] = useState<Record<number, number>>({});
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [squish, setSquish] = useState(true);
+  const [squish, setSquish] = useState(initialSquish);
   const [vw, setVw] = useState(window.innerWidth);
   const anchor = useRef<number | null>(null);
 

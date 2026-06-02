@@ -17,12 +17,21 @@ export function fmtNum(n: number, dp = 4): string {
   return String(Math.round(n * 10 ** dp) / 10 ** dp);
 }
 
+// Group the integer part of a numeric string with thousands commas, keeping any
+// sign and decimals: "-1234.5" -> "-1,234.5".
+function withCommas(s: string): string {
+  const neg = s.startsWith("-");
+  const [int, frac] = (neg ? s.slice(1) : s).split(".");
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${neg ? "-" : ""}${grouped}${frac ? `.${frac}` : ""}`;
+}
+
 export function fmtDisplay(n: number, fmt: RenderedRow["format"]): string {
   if (!Number.isFinite(n)) return "—";
-  if (fmt === "currency") return `$${fmtNum(n, 2)}`;
-  if (fmt === "percent") return `${fmtNum(n * 100, 2)}%`;
+  if (fmt === "currency") return `${n < 0 ? "-$" : "$"}${withCommas(fmtNum(Math.abs(n), 2))}`;
+  if (fmt === "percent") return `${withCommas(fmtNum(n * 100, 2))}%`;
   if (fmt === "date") return fmtDate(n);
-  return fmtNum(n, 2);
+  return withCommas(fmtNum(n, 2));
 }
 
 // Serialize a sheet back to `.nweeks` text. Cells keep their original `raw`, so
@@ -58,6 +67,7 @@ export function toCsv(grid: RenderedGrid): string {
   const header = ["Row", ...weekHeaders(grid.weeks)];
   const lines = [header.map(csvCell).join(",")];
   for (const row of grid.rows) {
+    if (row.hidden) continue;
     const fmt = (v: number) => (row.format === "date" ? fmtDate(v) : fmtNum(v));
     lines.push([row.name, ...row.values.map(fmt)].map(csvCell).join(","));
   }
@@ -66,15 +76,16 @@ export function toCsv(grid: RenderedGrid): string {
 
 export function toTable(grid: RenderedGrid): string {
   const cols = weekHeaders(grid.weeks);
-  const nameW = Math.max(3, ...grid.rows.map((r) => r.name.length));
-  const cells = grid.rows.map((r) => r.values.map((v) => fmtDisplay(v, r.format)));
+  const visible = grid.rows.filter((r) => !r.hidden);
+  const nameW = Math.max(3, ...visible.map((r) => r.name.length));
+  const cells = visible.map((r) => r.values.map((v) => fmtDisplay(v, r.format)));
   const colW = cols.map((c, i) => Math.max(c.length, ...cells.map((row) => row[i]?.length ?? 0)));
   const out: string[] = [];
   let section: string | null = null;
   const head = `${"Row".padEnd(nameW)}  ${cols.map((c, i) => c.padStart(colW[i])).join("  ")}`;
   out.push(head);
-  for (let r = 0; r < grid.rows.length; r += 1) {
-    const row = grid.rows[r];
+  for (let r = 0; r < visible.length; r += 1) {
+    const row = visible[r];
     if (row.section !== section) {
       section = row.section;
       if (section) out.push(`-- ${section} --`);

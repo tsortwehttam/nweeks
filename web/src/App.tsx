@@ -187,19 +187,29 @@ function Cell({
   );
 }
 
+function readParams() {
+  const p = new URLSearchParams(window.location.search);
+  return {
+    weeks: Number(p.get("weeks")) || 13,
+    scale: p.get("scale") !== "0",
+    fit: p.get("fit") !== "0",
+  };
+}
+
 export function App({ initialSource }: { initialSource: string }) {
+  const init = readParams();
   const [source, setSource] = useState(initialSource);
-  const [weeks, setWeeks] = useState(13);
+  const [weeks, setWeeks] = useState(init.weeks);
   const [scenario, setScenario] = useState<string | null>(null);
   // Rows marked with a leading `*` plot by default.
   const [selected, setSelected] = useState<string[]>(
-    () => buildState(initialSource, 13, null).grid?.rows.filter((r) => r.chart).map((r) => r.name) ?? [],
+    () => buildState(initialSource, 13, null).grid?.rows.filter((r) => r.chart && !r.hidden).map((r) => r.name) ?? [],
   );
   const [editErr, setEditErr] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [newCell, setNewCell] = useState("");
   const [mode, setMode] = useState<"table" | "code">("table");
-  const [normalize, setNormalize] = useState(true);
+  const [normalize, setNormalize] = useState(init.scale);
   const [sel, setSel] = useState<{ i: number; w: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const state = useMemo(() => buildState(source, weeks, scenario), [source, weeks, scenario]);
@@ -210,9 +220,17 @@ export function App({ initialSource }: { initialSource: string }) {
   const sheet = state.sheet ?? lastGood.current?.sheet ?? null;
   const grid = state.grid ?? lastGood.current?.grid ?? null;
   const error = state.error ?? editErr;
-  const { widthOf, isSel, onHeadClick, onResizeStart, squish, toggleSquish } = useColWidths(grid?.weeks ?? 0);
+  const { widthOf, isSel, onHeadClick, onResizeStart, squish, toggleSquish } = useColWidths(grid?.weeks ?? 0, init.fit);
   const chart = useChartHeight();
   const sync = useScrollSync();
+
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    p.set("weeks", String(weeks));
+    p.set("scale", normalize ? "1" : "0");
+    p.set("fit", squish ? "1" : "0");
+    window.history.replaceState(null, "", "?" + p.toString());
+  }, [weeks, normalize, squish]);
   const weekW = Array.from({ length: grid?.weeks ?? 0 }, (_, w) => widthOf(w + 1));
 
   // Sheets-style single-cell navigation: arrows/Tab move the selection, Enter
@@ -272,11 +290,13 @@ export function App({ initialSource }: { initialSource: string }) {
     setNewCell("");
   }
 
-  const rows = (grid?.rows ?? []).map((r, i) => ({
-    r,
-    i,
-    head: r.section && r.section !== grid!.rows[i - 1]?.section ? r.section : null,
-  }));
+  const rows = (grid?.rows ?? [])
+    .map((r, i) => ({
+      r,
+      i,
+      head: r.section && r.section !== grid!.rows[i - 1]?.section ? r.section : null,
+    }))
+    .filter((x) => !x.r.hidden);
 
   return (
     <div className="app">
