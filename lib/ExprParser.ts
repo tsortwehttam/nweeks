@@ -9,26 +9,48 @@ type OpCh =
 type Tok =
   | { kind: "num"; value: number; pos: number }
   | { kind: "word"; value: string; pos: number }
+  | { kind: "ref"; name: string; pos: number }
   | { kind: "color"; color: Color; pos: number }
   | { kind: "op"; value: OpCh; pos: number };
+
+const WORD_CH = /[A-Za-z0-9_]/;
+
+// A registered row name matched verbatim against the source, so labels may carry
+// operator symbols (`Supplies & Storage`, `Foo/Bar`). Longest name wins; the
+// `&`/`/` only reads as a reference when such a row exists, else it stays an
+// operator. Word-char boundaries stop a name matching inside a larger token.
+function matchName(src: string, i: number, names: Set<string>): string | null {
+  const prev = i > 0 ? src[i - 1] : "";
+  let best: string | null = null;
+  for (const name of names) {
+    if (!name || !src.startsWith(name, i)) continue;
+    if (WORD_CH.test(name[0]) && WORD_CH.test(prev)) continue;
+    const after = src[i + name.length] ?? "";
+    if (WORD_CH.test(name[name.length - 1]) && WORD_CH.test(after)) continue;
+    if (!best || name.length > best.length) best = name;
+  }
+  return best;
+}
 
 const OPS = new Set<string>(["+", "-", "*", "/", "^", "(", ")", ",", "[", "]", "$", "%", "?", ":"]);
 const CMP_FN: Record<string, string> = { "<": "lt", ">": "gt", "<=": "lte", ">=": "gte", "==": "eq", "!=": "neq" };
 const SUFFIX: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, bn: 1e9 };
 export const BUILTINS = new Set<string>(BUILTIN_NAMES);
-// `per` is meaningful only inside a quantity (`1000 per mo`); elsewhere it is an
-// ordinary word so row names like "COGS per Unit" resolve.
-const STOP_WORDS = new Set<string>();
-
 export type ExprCtx = { names: Set<string> };
 
-function lex(src: string): Result<Tok[], string> {
+function lex(src: string, ctx: ExprCtx): Result<Tok[], string> {
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {
     const c = src[i];
     if (/\s/.test(c)) {
       i += 1;
+      continue;
+    }
+    const nm = matchName(src, i, ctx.names);
+    if (nm) {
+      out.push({ kind: "ref", name: nm, pos: i });
+      i += nm.length;
       continue;
     }
     if (c === "#") {
@@ -135,41 +157,15 @@ function parseQty(c: Cursor): Result<Qty, string> {
   return ok({ value: n.value, period, pct, currency });
 }
 
-function collectWords(c: Cursor): string[] {
-  const words: string[] = [];
-  while (true) {
-    const t = peek(c);
-    if (!t || t.kind !== "word") break;
-    if (STOP_WORDS.has(t.value)) break;
-    words.push(t.value);
-    take(c);
-  }
-  return words;
-}
-
-function parseRef(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
-  const startI = c.i;
-  const words = collectWords(c);
-  if (words.length === 0) return err(`expected identifier at ${peek(c)?.pos ?? "EOF"}`);
-  if (words.length === 1 && BUILTINS.has(words[0])) {
-    c.i = startI + 1;
-    return ok({ kind: "builtin", name: words[0] as BuiltinName });
-  }
-  for (let n = words.length; n > 0; n -= 1) {
-    const candidate = words.slice(0, n).join(" ");
-    if (ctx.names.has(candidate)) {
-      c.i = startI + n;
-      return parseOffset(c, candidate);
-    }
-  }
-  // A bare word that isn't a row or builtin may be a CSS color name.
-  const col = namedColor(words[0]);
-  if (col) {
-    c.i = startI + 1;
-    return ok({ kind: "color", color: col });
-  }
-  c.i = startI;
-  return err(`unknown row '${words.join(" ")}'`);
+// Row references arrive pre-matched as `ref` tokens (see `matchName`), so a bare
+// `word` here is a builtin or a CSS color name.
+function parseRef(c: Cursor): Result<Expr, string> {
+  const t = take(c);
+  if (!t || t.kind !== "word") return err(`expected identifier at ${t?.pos ?? "EOF"}`);
+  if (BUILTINS.has(t.value)) return ok({ kind: "builtin", name: t.value as BuiltinName });
+  const col = namedColor(t.value);
+  if (col) return ok({ kind: "color", color: col });
+  return err(`unknown row '${t.value}'`);
 }
 
 function parseOffset(c: Cursor, name: string): Result<Expr, string> {
@@ -233,6 +229,10 @@ function parseFactor(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
     take(c);
     return ok({ kind: "color", color: t.color });
   }
+  if (t.kind === "ref") {
+    take(c);
+    return parseOffset(c, t.name);
+  }
   if (t.kind === "num" || isOp(t, "$")) {
     const q = parseQty(c);
     if (!q.ok) return q;
@@ -246,7 +246,7 @@ function parseFactor(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
       if (!args.ok) return args;
       return ok({ kind: "call", name, args: args.value });
     }
-    return parseRef(c, ctx);
+    return parseRef(c);
   }
   return err(`unexpected token at ${t.pos}`);
 }
@@ -330,7 +330,7 @@ function parseTernary(c: Cursor, ctx: ExprCtx): Result<Expr, string> {
 }
 
 export function parseExpr(src: string, ctx: ExprCtx): Result<Expr, string> {
-  const lx = lex(src);
+  const lx = lex(src, ctx);
   if (!lx.ok) return lx;
   if (lx.value.length === 0) return err("empty expression");
   const c: Cursor = { toks: lx.value, i: 0 };

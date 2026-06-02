@@ -7,8 +7,8 @@ const TITLE_RE = /^\/\/\s*={2,}\s*(.+?)\s*=*\s*$/;
 const SECTION_RE = /^\/\/\s*-{2,}\s*(.+?)\s*-*\s*$/;
 const SCENARIO_OPEN = /^#([A-Za-z_][A-Za-z0-9_-]*)\s*\{/;
 const STYLE_RE = /^(.*?)\s*\{([\s\S]*)\}\s*$/;
-const STYLE_KEYS = new Set(["fg", "bg", "line", "weight"]);
-const EMPTY_STYLE: Style = { fg: null, bg: null, line: null, weight: null, accent: null };
+const STYLE_KEYS = new Set(["fg", "bg", "line", "weight", "bold"]);
+const EMPTY_STYLE: Style = { fg: null, bg: null, line: null, weight: null, bold: null, accent: null };
 
 function collapse(s: string): string {
   return s.trim().replace(/\s+/g, " ");
@@ -125,7 +125,7 @@ function parseStyle(src: string, ctx: ExprCtx): Result<Style, string> {
     if (STYLE_KEYS.has(key)) {
       const e = parseExpr(piece.slice(colon + 1), ctx);
       if (!e.ok) return e;
-      style[key as "fg" | "bg" | "line" | "weight"] = e.value;
+      style[key as "fg" | "bg" | "line" | "weight" | "bold"] = e.value;
       continue;
     }
     const e = parseExpr(piece, ctx);
@@ -166,15 +166,58 @@ function directQty(cell: Cell): Qty | null {
   return null;
 }
 
+function isDateCell(c: Cell): boolean {
+  if (c.kind === "empty") return false;
+  const e = leadExpr(c.expr);
+  return e.kind === "builtin" && e.name === "monday";
+}
+
 export function inferFormat(cells: Cell[]): RowFormat {
   let pct = false;
   for (const c of cells) {
+    if (isDateCell(c)) return "date";
     const q = directQty(c);
     if (!q) continue;
     if (q.currency) return "currency";
     if (q.pct) pct = true;
   }
   return pct ? "percent" : "number";
+}
+
+function refNames(e: Expr, out: Set<string>): void {
+  if (e.kind === "ref") out.add(e.name);
+  else if (e.kind === "neg") refNames(e.expr, out);
+  else if (e.kind === "op") { refNames(e.left, out); refNames(e.right, out); }
+  else if (e.kind === "call") for (const a of e.args) refNames(a, out);
+}
+
+function rowRefs(r: Row): Set<string> {
+  const out = new Set<string>();
+  for (const c of r.cells) if (c.kind !== "empty") refNames(c.expr, out);
+  return out;
+}
+
+// A derived row carrying no literal of its own inherits its unit from the rows
+// it references, so totals/balances render in the same format as their inputs.
+// Currency wins over percent; iterate to a fixpoint so multi-hop chains resolve.
+export function resolveFormats(rows: Row[]): Row[] {
+  const fmt = new Map(rows.map((r) => [r.name, r.format]));
+  const refs = new Map(rows.map((r) => [r.name, rowRefs(r)]));
+  for (let pass = 0; pass < rows.length; pass += 1) {
+    let changed = false;
+    for (const r of rows) {
+      if (fmt.get(r.name) !== "number") continue;
+      let next: RowFormat = "number";
+      for (const name of refs.get(r.name) ?? []) {
+        const f = fmt.get(name);
+        if (f === "currency") { next = "currency"; break; }
+        if (f === "percent") next = "percent";
+      }
+      if (next !== "number") { fmt.set(r.name, next); changed = true; }
+    }
+    if (!changed) break;
+  }
+  return rows.map((r) => ({ ...r, format: fmt.get(r.name) ?? r.format }));
 }
 
 function buildRows(raws: RawRow[], ctx: ExprCtx): Result<Row[], string> {
@@ -231,5 +274,5 @@ export function parseSheet(src: string): Result<Sheet, string> {
     target.rows.push(...orows.value);
     byName.set(sc.name, target);
   }
-  return ok({ title, rows: rows.value, scenarios: [...byName.values()] });
+  return ok({ title, rows: resolveFormats(rows.value), scenarios: [...byName.values()] });
 }

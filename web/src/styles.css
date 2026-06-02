@@ -293,6 +293,7 @@ table.grid td {
 table.grid thead th {
   position: sticky;
   top: 0;
+  z-index: 2;
   background: var(--panel);
   color: var(--muted);
   font-weight: 600;
@@ -330,7 +331,11 @@ table.grid .row-head {
   text-align: left;
   position: sticky;
   left: 0;
+  z-index: 1;
   background: var(--panel);
+}
+table.grid thead th.row-head {
+  z-index: 3;
 }
 table.grid .row-ctl {
   display: flex;

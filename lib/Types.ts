@@ -23,7 +23,7 @@ export type Color = z.infer<typeof ColorSchema>;
 // literals/funcs and chosen `cond` branches carry colors through.
 export type Value = number | Color;
 
-export const BUILTIN_NAMES = ["week", "since", "value"] as const;
+export const BUILTIN_NAMES = ["week", "since", "value", "monday"] as const;
 export type BuiltinName = (typeof BUILTIN_NAMES)[number];
 
 export type Expr =
@@ -61,7 +61,7 @@ export const CellSchema = z.union([
 ]);
 export type Cell = z.infer<typeof CellSchema>;
 
-export const RowFormatSchema = z.enum(["number", "currency", "percent"]);
+export const RowFormatSchema = z.enum(["number", "currency", "percent", "date"]);
 export type RowFormat = z.infer<typeof RowFormatSchema>;
 
 // Each channel is an optional expression; `fg`/`bg` evaluate per cell (with
@@ -72,6 +72,7 @@ export const StyleSchema = z.object({
   bg: ExprSchema.nullable(),
   line: ExprSchema.nullable(),
   weight: ExprSchema.nullable(),
+  bold: ExprSchema.nullable(),
   accent: ExprSchema.nullable(),
 });
 export type Style = z.infer<typeof StyleSchema>;

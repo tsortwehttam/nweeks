@@ -40,4 +40,21 @@ assert.equal(div.kind === "op" && div.op, "/");
 const unknown = parseExpr("Mystery Row", ctx);
 assert.equal(unknown.ok, false);
 
+// Row labels may carry operator symbols; a registered name matches verbatim
+// while the same operator between real rows stays arithmetic.
+const symCtx = { names: new Set(["Supplies & Storage", "Foo/Bar", "A", "B"]) };
+const symRef = parseExpr("Supplies & Storage", symCtx);
+assert.ok(symRef.ok && symRef.value.kind === "ref" && symRef.value.name === "Supplies & Storage");
+
+const slashRef = parseExpr("Foo/Bar", symCtx);
+assert.ok(slashRef.ok && slashRef.value.kind === "ref" && slashRef.value.name === "Foo/Bar");
+
+const stillDiv = parseExpr("A / B", symCtx);
+assert.ok(stillDiv.ok && stillDiv.value.kind === "op" && stillDiv.value.op === "/");
+
+// Longest name wins, and a name does not match inside a larger word.
+const longCtx = { names: new Set(["A", "Amazon"]) };
+const amazon = parseExpr("Amazon", longCtx);
+assert.ok(amazon.ok && amazon.value.kind === "ref" && amazon.value.name === "Amazon");
+
 console.log("ExprParser: ok");

@@ -1,6 +1,6 @@
 import { Result, err, ok } from "./CoreTypings";
 import { Cell, Sheet } from "./Types";
-import { inferFormat } from "./SheetParser";
+import { inferFormat, resolveFormats } from "./SheetParser";
 
 // Overlay scenario cells onto base by week index: a non-empty override wins,
 // an empty cell falls through to the base rule.
@@ -26,5 +26,5 @@ export function applyScenario(sheet: Sheet, name: string): Result<Sheet, string>
     const cells = overlay(r.cells, o.cells);
     return { ...r, cells, format: inferFormat(cells) };
   });
-  return ok({ ...sheet, rows });
+  return ok({ ...sheet, rows: resolveFormats(rows) });
 }

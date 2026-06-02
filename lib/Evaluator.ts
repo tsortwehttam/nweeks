@@ -5,11 +5,13 @@ import { FNS } from "./Functions";
 import { COLOR_FNS, isColor, tint, toCss } from "./Colors";
 import { PROJECTION_FORMS, WINDOW_FORMS, DISTRIBUTION_FORMS } from "./Forms";
 import { applyScenario } from "./ScenarioUtils";
+import { mondaySerial } from "./DateHelpers";
 
 type Env = {
   rows: Map<string, Row>;
   cache: Map<string, number>;
   stack: Set<string>;
+  anchor: number; // day-serial of week 0's Monday
 };
 // `value` is the current cell's number, in scope only for style expressions.
 type Ctx = { w: number; since: number; value: number | null };
@@ -21,10 +23,10 @@ function asColor(v: Value): Result<Color, string> {
   return isColor(v) ? ok(v) : err("expected a color, got a number");
 }
 
-function makeEnv(sheet: Sheet): Env {
+function makeEnv(sheet: Sheet, anchor: number): Env {
   const rows = new Map<string, Row>();
   for (const r of sheet.rows) rows.set(r.name, r);
-  return { rows, cache: new Map(), stack: new Set() };
+  return { rows, cache: new Map(), stack: new Set(), anchor };
 }
 
 function qtyScalar(q: Qty): number {
@@ -215,6 +217,7 @@ function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<Value, string> {
   if (expr.kind === "builtin") {
     if (expr.name === "week") return ok(ctx.w);
     if (expr.name === "since") return ok(ctx.since);
+    if (expr.name === "monday") return ok(env.anchor + 7 * ctx.w);
     return ctx.value === null ? err("'value' is only available in style expressions") : ok(ctx.value);
   }
   if (expr.kind === "ref") return evalCell(env, expr.name, ctx.w + expr.offset);
@@ -273,7 +276,7 @@ function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<Value, string> {
   return ok(fn(argv));
 }
 
-export type CellStyle = { fg: string | null; bg: string | null };
+export type CellStyle = { fg: string | null; bg: string | null; bold: boolean };
 export type RowStyle = { cells: CellStyle[]; line: string | null; weight: number };
 
 // How a cell's value originated: an author-written `=` rule, an author-typed
@@ -317,6 +320,12 @@ function resolveStyle(env: Env, style: Style, values: number[]): Result<RowStyle
     if (!a.ok) return a;
     accent = a.value;
   }
+  let bold = false;
+  if (style.bold) {
+    const n = evalNum(env, style.bold, { w: 0, since: 0, value: 0 });
+    if (!n.ok) return n;
+    bold = n.value !== 0;
+  }
   const cells: CellStyle[] = [];
   for (let w = 0; w < values.length; w += 1) {
     let fg = accent;
@@ -331,7 +340,7 @@ function resolveStyle(env: Env, style: Style, values: number[]): Result<RowStyle
       if (!c.ok) return c;
       bg = c.value;
     }
-    cells.push({ fg: fg ? toCss(fg) : null, bg: bg ? toCss(bg) : null });
+    cells.push({ fg: fg ? toCss(fg) : null, bg: bg ? toCss(bg) : null, bold });
   }
   let line = accent;
   if (style.line) {
@@ -348,11 +357,11 @@ function resolveStyle(env: Env, style: Style, values: number[]): Result<RowStyle
   return ok({ cells, line: line ? toCss(line) : null, weight });
 }
 
-export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null): Result<RenderedGrid, string> {
+export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null, anchor?: number): Result<RenderedGrid, string> {
   const applied = scenario ? applyScenario(sheet, scenario) : ok(sheet);
   if (!applied.ok) return applied;
   const sh = applied.value;
-  const env = makeEnv(sh);
+  const env = makeEnv(sh, anchor ?? mondaySerial(new Date()));
   const rows: RenderedRow[] = [];
   for (const row of sh.rows) {
     const values: number[] = [];

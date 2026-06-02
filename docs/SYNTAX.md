@@ -22,7 +22,7 @@ The `{style}` block on a row is optional — see [Styling](#styling). A leading 
 
 - Cells are separated by `|`. **Column A** (before the first `|`) is the row label.
 - Columns after the label are **weeks**, left to right: week 0 (the current week), week 1, week 2, …
-- Row labels are multi-word phrases of letters, digits, spaces and `_`. They are referenced verbatim in formulas. Avoid `/`, `*`, `&`, `(`, etc. in labels — those are operators.
+- Row labels are referenced verbatim in formulas; the longest registered name wins. Operator symbols are allowed in labels (`Supplies & Storage`, `Foo/Bar`) — a name is matched against the source first, so the symbol reads as a reference only when such a row exists, otherwise it stays an operator (`A / B` still divides). Reserved delimiters can't appear in a label: `|` (cell separator), `{` `}` (style block), `[` `]` (time offset), and a leading `*` (chart flag). Don't start a label with a digit (it lexes as a number).
 - A row may declare far fewer cells than you render; the last forward-filling rule extends to the horizon.
 
 ## Cell kinds
@@ -84,6 +84,7 @@ Expressions support `+ - * / ^`, parentheses, and unary `-`. Comparisons `< > <=
 
 - `week` — the current week index (0-based)
 - `since` — weeks elapsed since the active projection began (0 inside a one-off formula/value)
+- `monday` — the date of the current week's Monday (week 0 = Monday of the real current week). A row whose lead value is `monday` formats as a date (`Jun 1`); `monday + 4` is that week's Friday.
 - `value` — the current cell's computed number; available **only** in style expressions (see [Styling](#styling))
 
 ## Functions
@@ -137,6 +138,7 @@ constant expression.
 | `bg` | per cell | cell background color |
 | `line` | per row | chart line color |
 | `weight` | per row | chart line thickness |
+| `bold` | per row | bold the row's text when the expression is non-zero (`bold: 1`) |
 | *(bare token)* | per row | **accent** — backfills any unset channel (`fg`/`line` = accent, `bg` = a faint tint) |
 
 ```

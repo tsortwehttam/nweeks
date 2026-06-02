@@ -1,5 +1,6 @@
 import { RenderedGrid, RenderedRow } from "./Evaluator";
 import { Cell, Row, Sheet } from "./Types";
+import { fmtDate } from "./DateHelpers";
 
 const cellRaw = (c: Cell): string => (c.kind === "empty" ? "" : c.raw);
 
@@ -20,6 +21,7 @@ export function fmtDisplay(n: number, fmt: RenderedRow["format"]): string {
   if (!Number.isFinite(n)) return "—";
   if (fmt === "currency") return `$${fmtNum(n, 2)}`;
   if (fmt === "percent") return `${fmtNum(n * 100, 2)}%`;
+  if (fmt === "date") return fmtDate(n);
   return fmtNum(n, 2);
 }
 
@@ -56,7 +58,8 @@ export function toCsv(grid: RenderedGrid): string {
   const header = ["Row", ...weekHeaders(grid.weeks)];
   const lines = [header.map(csvCell).join(",")];
   for (const row of grid.rows) {
-    lines.push([row.name, ...row.values.map((v) => fmtNum(v))].map(csvCell).join(","));
+    const fmt = (v: number) => (row.format === "date" ? fmtDate(v) : fmtNum(v));
+    lines.push([row.name, ...row.values.map(fmt)].map(csvCell).join(","));
   }
   return `${lines.join("\n")}\n`;
 }

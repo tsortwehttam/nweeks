@@ -152,7 +152,7 @@ function Cell({
     <td
       ref={td}
       className={`cell fx-${kind}${selected ? " sel" : ""}`}
-      style={{ color: style.fg ?? undefined, background: style.bg ?? undefined }}
+      style={{ color: style.fg ?? undefined, background: style.bg ?? undefined, fontWeight: style.bold ? 700 : undefined }}
       title={raw || undefined}
       onPointerDown={onDown}
       onDoubleClick={onEdit}
@@ -386,12 +386,15 @@ export function App({ initialSource }: { initialSource: string }) {
                           </tr>
                         ) : null}
                         <tr className={selected.includes(r.name) ? "on" : ""}>
-                          <td className="row-head">
+                          <td className="row-head" style={{ background: r.style.cells[0]?.bg ?? undefined }}>
                             <span className="row-ctl">
                               <input type="checkbox" checked={selected.includes(r.name)} onChange={() => toggle(r.name)} />
                               <span
                                 className="row-name"
-                                style={selected.includes(r.name) ? { color: lineColor(r.style.line, selected.indexOf(r.name)) } : undefined}
+                                style={{
+                                  ...(selected.includes(r.name) ? { color: lineColor(r.style.line, selected.indexOf(r.name)) } : {}),
+                                  fontWeight: r.style.cells[0]?.bold ? 700 : undefined,
+                                }}
                               >
                                 {r.name}
                               </span>
