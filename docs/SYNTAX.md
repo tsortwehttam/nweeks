@@ -190,6 +190,30 @@ Rev   | = Price * Units
 - Render a scenario with `--scenario <name>` (CLI) or the picker in the web UI;
   omit it for the base model.
 
+## Excel export
+
+The `.xlsx` download writes **live formulas**, not just a static snapshot: edit
+an input in Excel and downstream cells recompute. Each cell carries the rule
+driving it (filled-forward rules become a formula in every week they cover), so
+`= Units * Price` lands as `=(B2*B3)`, a running balance `= Bal[-1] + Flow` at
+week 2 as `=(C3+D2)`, and window forms map to ranges (`= cumulative(Rev)` at
+week 2 → `=SUM(B4:D4)`).
+
+What transcribes today:
+
+- arithmetic (`+ - * / ^`), parentheses, negation, and row references (incl.
+  temporal offsets like `Row[-1]`)
+- window aggregations: `sum`, `avg`, `count`, `lowest`, `highest`, `cumulative`,
+  `prev`, `delta`
+- scalar math and logic: `min`, `max`, `abs`, `sqrt`, `exp`, `sign`, `floor`,
+  `ceil`, `round`, `pow`, `log`, `mod`, `clamp`, the comparisons, and
+  `cond`/ternary
+
+Anything without a clean Excel analog falls back to its computed number:
+projections (`grow`, `linear`, `ramp`, `hold`), distributions (`spread`,
+`front`, `mid`, `back`), seeded randomness, the `week`/`since`/`monday`
+builtins, references to hidden (`_`) rows, and `date`-formatted rows.
+
 ## CLI
 
 ```

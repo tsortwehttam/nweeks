@@ -2,6 +2,7 @@ import type { Cell as XlsxCell, SheetData as XlsxData } from "write-excel-file/b
 import { RenderedGrid, RenderedRow } from "./Evaluator";
 import { Cell, Row, RowFormat, Sheet } from "./Types";
 import { fmtDate, fromSerial } from "./DateHelpers";
+import { Layout, hasRef, toFormula } from "./XlsxFormula";
 
 const cellRaw = (c: Cell): string => (c.kind === "empty" ? "" : c.raw);
 
@@ -93,9 +94,29 @@ function xlsxCell(v: number, fmt: RowFormat): XlsxCell {
   return { value: v, type: Number, format: XLSX_FORMAT[fmt] };
 }
 
+// Map each visible row to its emitted Excel row, mirroring the layout below
+// (section headers occupy a line, hidden rows are skipped). Week 0 is column B
+// since column A holds row labels.
+function xlsxLayout(grid: RenderedGrid): Layout {
+  const rowOf = new Map<string, number>();
+  let line = 2; // header occupies row 1
+  let section: string | null = null;
+  for (const r of grid.rows) {
+    if (r.hidden) continue;
+    if (r.section !== section) {
+      section = r.section;
+      if (section) line += 1;
+    }
+    rowOf.set(r.name, line);
+    line += 1;
+  }
+  return { rowOf, firstCol: 2 };
+}
+
 export function toXlsx(grid: RenderedGrid): XlsxData {
   const head = (s: string): XlsxCell => ({ value: s, type: String, fontWeight: "bold" });
   const header = [head("Row"), ...weekHeaders(grid.weeks).map(head)];
+  const layout = xlsxLayout(grid);
   const rows: XlsxCell[][] = [];
   let section: string | null = null;
   for (const r of grid.rows) {
@@ -104,7 +125,17 @@ export function toXlsx(grid: RenderedGrid): XlsxData {
       section = r.section;
       if (section) rows.push([head(section)]);
     }
-    rows.push([{ value: r.name, type: String }, ...r.values.map((v) => xlsxCell(v, r.format))]);
+    const cells = r.values.map((v, w) => {
+      const e = r.exprs[w];
+      // Dates use a model-specific day serial that isn't an Excel serial, so
+      // keep those static; everything else becomes a live formula when it can.
+      if (e && r.format !== "date" && hasRef(e)) {
+        const f = toFormula(e, w, layout);
+        if (f !== null) return { value: f, type: "Formula", format: XLSX_FORMAT[r.format] } as XlsxCell;
+      }
+      return xlsxCell(v, r.format);
+    });
+    rows.push([{ value: r.name, type: String }, ...cells]);
   }
   return [header, ...rows];
 }

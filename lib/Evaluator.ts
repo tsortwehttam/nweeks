@@ -35,7 +35,7 @@ function qtyScalar(q: Qty): number {
 
 // Period-denominated quantities collapse to a weekly flow (1000/mo -> ~230.77),
 // which is what each weekly cell represents.
-function qtyToWeekly(q: Qty): number {
+export function qtyToWeekly(q: Qty): number {
   return qtyScalar(q) / (q.period ? weeksPer(q.period) : 1);
 }
 
@@ -57,6 +57,13 @@ function sourceAt(row: Row, w: number): Source {
     if (c.kind === "formula") return { kind: "rule", expr: c.expr, origin: j };
   }
   return { kind: "empty" };
+}
+
+// The expression actually driving a cell (its bare value or the rule filling
+// forward into it), exposed so exporters can transcribe it to other formats.
+export function activeExpr(row: Row, w: number): Expr | null {
+  const src = sourceAt(row, w);
+  return src.kind === "rule" ? src.expr : null;
 }
 
 function evalCell(env: Env, name: string, w: number): Result<number, string> {
@@ -336,6 +343,7 @@ export type RenderedRow = {
   hidden: boolean;
   values: number[];
   kinds: CellKind[];
+  exprs: (Expr | null)[];
   style: RowStyle;
 };
 
@@ -405,15 +413,17 @@ export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null,
   for (const row of sh.rows) {
     const values: number[] = [];
     const kinds: CellKind[] = [];
+    const exprs: (Expr | null)[] = [];
     for (let w = 0; w < weeks; w += 1) {
       const v = evalCell(env, row.name, w);
       if (!v.ok) return err(`in row '${row.name}' week ${w}: ${v.error}`);
       values.push(v.value);
       kinds.push(cellKind(row, w));
+      exprs.push(activeExpr(row, w));
     }
     const style = resolveStyle(env, row.style, values);
     if (!style.ok) return err(`in row '${row.name}' style: ${style.error}`);
-    rows.push({ name: row.name, section: row.section, note: row.note, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, style: style.value });
+    rows.push({ name: row.name, section: row.section, note: row.note, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, exprs, style: style.value });
   }
   return ok({ title: sh.title, weeks, rows });
 }
