@@ -149,6 +149,14 @@ function isPeriodMid(w: number, wpm: number): boolean {
   return w === s + Math.floor((e - s) / 2);
 }
 
+// Which period (0-based) week `w` falls in, on the absolute week grid.
+function periodIndex(w: number, wpm: number): number {
+  let m = Math.floor((w + 0.5) / wpm);
+  while (Math.round(m * wpm) > w) m -= 1;
+  while (Math.round((m + 1) * wpm) <= w) m += 1;
+  return m;
+}
+
 function distribute(pattern: Pattern, pv: PeriodValue, w: number): number {
   if (pv.period === null) return pv.value;
   const wpm = weeksPer(pv.period);
@@ -265,7 +273,8 @@ function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<Value, string> {
   }
   if (DISTRIBUTION_FORMS.has(expr.name)) {
     if (expr.args.length !== 1) return err(`${expr.name}(x) takes one argument`);
-    const pv = evalPeriodValue(env, expr.args[0], ctx);
+    const inner = expr.args[0];
+    const pv = evalPeriodValue(env, inner, ctx);
     if (!pv.ok) return pv;
     const pat: Pattern =
       expr.name === "front" || expr.name === "atStart"
@@ -275,6 +284,16 @@ function evalExpr(env: Env, expr: Expr, ctx: Ctx): Result<Value, string> {
           : expr.name === "back" || expr.name === "atEnd"
             ? "back"
             : "spread";
+    // A lump (front/mid/back) carries a whole period's amount, so a projection
+    // inside it is sampled at the period index — its discrete per-period value —
+    // not at the fractional landing week. (spread keeps the continuous sample.)
+    if (pat !== "spread" && pv.value.period !== null && inner.kind === "call" && PROJECTION_FORMS.has(inner.name)) {
+      const wpm = weeksPer(pv.value.period);
+      const m = periodIndex(ctx.w, wpm) - periodIndex(ctx.w - ctx.since, wpm);
+      const aligned = projPeriodValue(inner.name, inner.args, m * wpm);
+      if (!aligned.ok) return aligned;
+      return ok(distribute(pat, aligned.value, ctx.w));
+    }
     return ok(distribute(pat, pv.value, ctx.w));
   }
   if (PROJECTION_FORMS.has(expr.name)) {

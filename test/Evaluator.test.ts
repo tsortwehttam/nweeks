@@ -45,6 +45,16 @@ approx(md.reduce((a, b) => a + b, 0) / md.length, 300 / WPM);
 const bk = row("X | = back($300/mo)", "X");
 assert.deepEqual([bk[0], bk[3], bk[8]], [0, 300, 300]);
 
+// a projection inside a lump is sampled at the period index (discrete per-period
+// value), not the fractional landing week: period 0 lands the base, period 1 the
+// once-grown value, regardless of where in the period the lump lands.
+const pb = row("X | = back(grow(600/mo, +53%/mo, 6mo))", "X");
+approx(pb[3], 600);
+approx(pb[8], 600 * 1.53);
+const pf = row("X | = front(grow(600/mo, +53%/mo, 6mo))", "X");
+approx(pf[0], 600);
+approx(pf[4], 600 * 1.53);
+
 // bare value overrides one cell; the projection resumes after it
 const ov = row("X | = hold(5) | | 99", "X");
 assert.deepEqual(ov.slice(0, 4), [5, 5, 99, 5]);
