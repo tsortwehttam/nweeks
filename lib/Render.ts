@@ -96,9 +96,16 @@ function xlsxCell(v: number, fmt: RowFormat): XlsxCell {
 export function toXlsx(grid: RenderedGrid): XlsxData {
   const head = (s: string): XlsxCell => ({ value: s, type: String, fontWeight: "bold" });
   const header = [head("Row"), ...weekHeaders(grid.weeks).map(head)];
-  const rows = grid.rows
-    .filter((r) => !r.hidden)
-    .map((r) => [{ value: r.name, type: String }, ...r.values.map((v) => xlsxCell(v, r.format))]);
+  const rows: XlsxCell[][] = [];
+  let section: string | null = null;
+  for (const r of grid.rows) {
+    if (r.hidden) continue;
+    if (r.section !== section) {
+      section = r.section;
+      if (section) rows.push([head(section)]);
+    }
+    rows.push([{ value: r.name, type: String }, ...r.values.map((v) => xlsxCell(v, r.format))]);
+  }
   return [header, ...rows];
 }
 
