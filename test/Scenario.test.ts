@@ -65,4 +65,20 @@ const rt2 = parseSheet(src);
 assert.ok(rt2.ok, rt2.ok ? "" : rt2.error);
 approx(val(src, "Price", "hi"), 3);
 
+// meta directives parse, drop from rows, and round-trip through toSource
+const md = parseSheet(["__weeks__ | 24", "__scale__ | 0", "__fit__ | 1", "A | = 1"].join("\n"));
+assert.ok(md.ok, md.ok ? "" : md.error);
+assert.deepEqual(md.value.meta, { weeks: 24, scale: false, fit: true });
+assert.equal(md.value.rows.length, 1);
+assert.equal(md.value.rows[0].name, "A");
+
+const mdEmpty = parseSheet("A | = 1");
+assert.ok(mdEmpty.ok && mdEmpty.value.meta.weeks === null && mdEmpty.value.meta.scale === null);
+
+const mdSrc = toSource(md.value);
+assert.ok(mdSrc.includes("__weeks__ | 24"));
+const mdRt = parseSheet(mdSrc);
+assert.ok(mdRt.ok, mdRt.ok ? "" : mdRt.error);
+assert.deepEqual(mdRt.value.meta, { weeks: 24, scale: false, fit: true });
+
 console.log("Scenario: ok");

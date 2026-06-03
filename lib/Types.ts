@@ -97,9 +97,21 @@ export const ScenarioSchema = z.object({
 });
 export type Scenario = z.infer<typeof ScenarioSchema>;
 
+// File-level defaults set by `__name__` directive rows (e.g. `__weeks__ | 24`).
+// Each is a UI seed used only when the URL omits the matching query param.
+export const MetaSchema = z.object({
+  weeks: z.number().int().positive().nullable().default(null),
+  scale: z.boolean().nullable().default(null),
+  fit: z.boolean().nullable().default(null),
+});
+export type Meta = z.infer<typeof MetaSchema>;
+
+export const EMPTY_META: Meta = { weeks: null, scale: null, fit: null };
+
 export const SheetSchema = z.object({
   title: z.string().nullable(),
   rows: z.array(RowSchema),
   scenarios: z.array(ScenarioSchema).default([]),
+  meta: MetaSchema.default(EMPTY_META),
 });
 export type Sheet = z.infer<typeof SheetSchema>;

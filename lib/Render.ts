@@ -41,6 +41,10 @@ export function fmtDisplay(n: number, fmt: RenderedRow["format"]): string {
 export function toSource(sheet: Sheet): string {
   const lines: string[] = [];
   if (sheet.title) lines.push(`// === ${sheet.title} ===`);
+  const m = sheet.meta;
+  if (m.weeks !== null) lines.push(`__weeks__ | ${m.weeks}`);
+  if (m.scale !== null) lines.push(`__scale__ | ${m.scale ? 1 : 0}`);
+  if (m.fit !== null) lines.push(`__fit__ | ${m.fit ? 1 : 0}`);
   let section: string | null = null;
   for (const r of sheet.rows) {
     if (r.section !== section) {

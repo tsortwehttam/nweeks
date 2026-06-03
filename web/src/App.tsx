@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { CellKind, CellStyle, RenderedGrid } from "../../lib/Evaluator";
 import writeXlsxFile from "write-excel-file/browser";
 import { fmtDisplay, toCsv, toXlsx } from "../../lib/Render";
-import { RowFormat, Sheet } from "../../lib/Types";
+import { EMPTY_META, Meta, RowFormat, Sheet } from "../../lib/Types";
 import { Chart, lineColor } from "./Chart";
 import { addRow, buildState, rawAt, setCell } from "./engine";
 import { useColWidths } from "./hooks/useColWidths";
@@ -215,17 +215,19 @@ function Cell({
   );
 }
 
-function readParams() {
+// URL param wins; else the file's `__weeks__`/`__scale__`/`__fit__` directive
+// seeds the default; else the built-in fallback.
+function readParams(meta: Meta) {
   const p = new URLSearchParams(window.location.search);
   return {
-    weeks: Number(p.get("weeks")) || 13,
-    scale: p.get("scale") !== "0",
-    fit: p.get("fit") !== "0",
+    weeks: Number(p.get("weeks")) || meta.weeks || 13,
+    scale: p.has("scale") ? p.get("scale") !== "0" : meta.scale ?? true,
+    fit: p.has("fit") ? p.get("fit") !== "0" : meta.fit ?? true,
   };
 }
 
 export function App({ initialSource }: { initialSource: string }) {
-  const init = readParams();
+  const init = readParams(buildState(initialSource, 13, null).sheet?.meta ?? EMPTY_META);
   const [source, setSource] = useState(initialSource);
   const [weeks, setWeeks] = useState(init.weeks);
   const [scenario, setScenario] = useState<string | null>(null);
@@ -394,7 +396,7 @@ export function App({ initialSource }: { initialSource: string }) {
         {grid ? (
           <div className={`table-area${mode === "code" ? " code" : ""}`}>
             <div className="grid-wrap" ref={sync.a}>
-              <table className="grid">
+              <table className={`grid${squish ? " fit" : ""}`}>
                 <colgroup>
                   <col style={{ width: widthOf(0) }} />
                   {Array.from({ length: grid.weeks }, (_, w) => (

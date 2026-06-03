@@ -304,6 +304,11 @@ table.grid thead th.sel {
   background: #dbeafe;
   color: var(--accent);
 }
+/* Fit mode hides the resize handle that otherwise pads the week label off the
+   right edge, so restore a small gap. */
+table.grid.fit thead th:not(.row-head) {
+  padding-right: 8px;
+}
 table.grid thead th .resize {
   position: absolute;
   top: 0;

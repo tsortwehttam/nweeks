@@ -1,10 +1,11 @@
 import { Result, err, ok } from "./CoreTypings";
-import { Cell, Expr, Qty, Row, RowFormat, Scenario, Sheet, Style } from "./Types";
+import { Cell, Expr, Meta, Qty, Row, RowFormat, Scenario, Sheet, Style } from "./Types";
 import { parseExpr, ExprCtx, BUILTINS } from "./ExprParser";
 import { PROJECTION_FORMS, DISTRIBUTION_FORMS } from "./Forms";
 
 const TITLE_RE = /^\/\/\s*={2,}\s*(.+?)\s*=*\s*$/;
 const SECTION_RE = /^\/\/\s*-{2,}\s*(.+?)\s*-*\s*$/;
+const DIRECTIVE_RE = /^__([a-z]+)__$/i;
 const SCENARIO_OPEN = /^#([A-Za-z_][A-Za-z0-9_-]*)\s*\{/;
 const STYLE_RE = /^(.*?)\s*\{([\s\S]*)\}\s*$/;
 const STYLE_KEYS = new Set(["fg", "bg", "line", "weight", "bold"]);
@@ -16,8 +17,9 @@ function collapse(s: string): string {
 
 type RawRow = { name: string; chart: boolean; style: string | null; cells: string[]; section: string | null; note: string | null };
 
-function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
+function scanRaw(src: string): { title: string | null; raws: RawRow[]; directives: Map<string, string> } {
   const raws: RawRow[] = [];
+  const directives = new Map<string, string>();
   let section: string | null = null;
   let title: string | null = null;
   for (const line of src.split("\n")) {
@@ -46,9 +48,31 @@ function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
     const sm = head.match(STYLE_RE);
     const name = collapse(sm ? sm[1] : head);
     if (!name) continue;
-    raws.push({ name, chart, style: sm ? sm[2].trim() : null, cells: parts.slice(1).map((c) => c.trim()), section, note });
+    const cells = parts.slice(1).map((c) => c.trim());
+    const dm = name.match(DIRECTIVE_RE);
+    if (dm) {
+      directives.set(dm[1].toLowerCase(), cells.find((c) => c) ?? "");
+      continue;
+    }
+    raws.push({ name, chart, style: sm ? sm[2].trim() : null, cells, section, note });
   }
-  return { title, raws };
+  return { title, raws, directives };
+}
+
+function parseBool(s: string): boolean | null {
+  const v = s.trim().toLowerCase();
+  if (v === "1" || v === "true" || v === "yes" || v === "on") return true;
+  if (v === "0" || v === "false" || v === "no" || v === "off") return false;
+  return null;
+}
+
+function parseMeta(d: Map<string, string>): Meta {
+  const w = d.has("weeks") ? parseInt(d.get("weeks") ?? "", 10) : NaN;
+  return {
+    weeks: Number.isFinite(w) && w > 0 ? w : null,
+    scale: d.has("scale") ? parseBool(d.get("scale") ?? "") : null,
+    fit: d.has("fit") ? parseBool(d.get("fit") ?? "") : null,
+  };
 }
 
 type RawScenario = { name: string; inner: string };
@@ -253,7 +277,7 @@ function buildRows(raws: RawRow[], ctx: ExprCtx): Result<Row[], string> {
 export function parseSheet(src: string): Result<Sheet, string> {
   const split = splitScenarios(src);
   if (!split.ok) return split;
-  const { title, raws } = scanRaw(split.value.base);
+  const { title, raws, directives } = scanRaw(split.value.base);
   const names = new Set<string>();
   for (const r of raws) {
     if (BUILTINS.has(r.name)) return err(`row name '${r.name}' is reserved`);
@@ -280,5 +304,5 @@ export function parseSheet(src: string): Result<Sheet, string> {
     target.rows.push(...orows.value);
     byName.set(sc.name, target);
   }
-  return ok({ title, rows: resolveFormats(rows.value), scenarios: [...byName.values()] });
+  return ok({ title, rows: resolveFormats(rows.value), scenarios: [...byName.values()], meta: parseMeta(directives) });
 }
