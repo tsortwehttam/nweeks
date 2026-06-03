@@ -30,7 +30,7 @@ function withCommas(s: string): string {
 
 export function fmtDisplay(n: number, fmt: RenderedRow["format"]): string {
   if (!Number.isFinite(n)) return "—";
-  if (fmt === "currency") return `${n < 0 ? "-$" : "$"}${withCommas(fmtNum(Math.abs(n), 2))}`;
+  if (fmt === "currency") return n === 0 ? "$0" : `${n < 0 ? "-$" : "$"}${withCommas(Math.abs(n).toFixed(2))}`;
   if (fmt === "percent") return `${withCommas(fmtNum(n * 100, 2))}%`;
   if (fmt === "date") return fmtDate(n);
   return withCommas(fmtNum(n, 2));
