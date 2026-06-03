@@ -20,6 +20,12 @@
         "language": "nweeks",
         "scopeName": "source.nweeks",
         "path": "./syntaxes/nweeks.tmLanguage.json"
+      },
+      {
+        "scopeName": "markdown.nweeks.codeblock",
+        "path": "./syntaxes/nweeks.markdown.json",
+        "injectTo": ["text.html.markdown"],
+        "embeddedLanguages": { "meta.embedded.block.nweeks": "nweeks" }
       }
     ]
   }

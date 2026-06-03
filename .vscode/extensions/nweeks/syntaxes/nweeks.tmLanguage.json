@@ -8,7 +8,9 @@
     { "include": "#section" },
     { "include": "#comment" },
     { "include": "#scenario" },
+    { "include": "#scenario-end" },
     { "include": "#row-label" },
+    { "include": "#style-block" },
     { "include": "#expression" }
   ],
   "repository": {
@@ -32,11 +34,68 @@
         "3": { "name": "punctuation.section.block.begin.nweeks" }
       }
     },
+    "scenario-end": {
+      "name": "punctuation.section.block.end.nweeks",
+      "match": "^\\s*\\}\\s*$"
+    },
     "row-label": {
-      "match": "^\\s*([A-Za-z_][^|\\n]*?)\\s*(?=\\|)",
+      "match": "^\\s*(\\*)?\\s*([A-Za-z_][^|{\\n]*?)\\s*(?=[|{])",
       "captures": {
-        "1": { "name": "variable.other.row.nweeks" }
+        "1": { "name": "keyword.control.chart-flag.nweeks" },
+        "2": { "name": "variable.other.row.nweeks" }
       }
+    },
+    "style-block": {
+      "name": "meta.style.nweeks",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": { "name": "punctuation.section.style.begin.nweeks" }
+      },
+      "endCaptures": {
+        "0": { "name": "punctuation.section.style.end.nweeks" }
+      },
+      "patterns": [
+        { "include": "#style-channel" },
+        { "include": "#style-value" },
+        { "include": "#color-function" },
+        { "include": "#hex-color" },
+        { "include": "#currency" },
+        { "include": "#percent" },
+        { "include": "#magnitude" },
+        { "include": "#number" },
+        { "include": "#ternary" },
+        { "include": "#operator" },
+        { "include": "#style-separator" },
+        { "include": "#color-name" }
+      ]
+    },
+    "style-channel": {
+      "match": "\\b(fg|bg|line|weight|bold)\\s*(:)",
+      "captures": {
+        "1": { "name": "support.type.property-name.style.nweeks" },
+        "2": { "name": "punctuation.separator.key-value.nweeks" }
+      }
+    },
+    "style-value": {
+      "name": "variable.language.value.nweeks",
+      "match": "\\bvalue\\b"
+    },
+    "style-separator": {
+      "name": "punctuation.separator.style.nweeks",
+      "match": ","
+    },
+    "color-function": {
+      "name": "support.function.color.nweeks",
+      "match": "\\b(rgb|hsl|mix|shade|alpha)\\b(?=\\s*\\()"
+    },
+    "hex-color": {
+      "name": "constant.other.color.hex.nweeks",
+      "match": "#[0-9a-fA-F]{3,8}\\b"
+    },
+    "color-name": {
+      "name": "support.constant.color.nweeks",
+      "match": "\\b[A-Za-z][A-Za-z0-9]*\\b"
     },
     "expression": {
       "patterns": [
@@ -45,13 +104,19 @@
         { "include": "#formula" },
         { "include": "#offset" },
         { "include": "#builtin" },
-        { "include": "#keyword" },
+        { "include": "#projection" },
+        { "include": "#distribution" },
+        { "include": "#window" },
+        { "include": "#scalar-function" },
         { "include": "#function-call" },
         { "include": "#currency" },
         { "include": "#percent" },
         { "include": "#number-period" },
+        { "include": "#magnitude" },
         { "include": "#period" },
         { "include": "#number" },
+        { "include": "#cadence" },
+        { "include": "#ternary" },
         { "include": "#operator" }
       ]
     },
@@ -73,23 +138,23 @@
     },
     "builtin": {
       "name": "variable.language.nweeks",
-      "match": "\\b(week|since)\\b"
+      "match": "\\b(week|since|monday)\\b"
     },
-    "keyword": {
-      "patterns": [
-        {
-          "name": "support.function.projection.nweeks",
-          "match": "\\b(grow|linear|hold|ramp)\\b"
-        },
-        {
-          "name": "support.function.distribution.nweeks",
-          "match": "\\b(spread|even|front|atStart|back|atEnd)\\b"
-        },
-        {
-          "name": "support.function.window.nweeks",
-          "match": "\\b(sum|avg|count|lowest|highest|cumulative|prev|delta)\\b"
-        }
-      ]
+    "projection": {
+      "name": "support.function.projection.nweeks",
+      "match": "\\b(grow|linear|hold|ramp)\\b"
+    },
+    "distribution": {
+      "name": "support.function.distribution.nweeks",
+      "match": "\\b(spread|even|front|atStart|mid|atMid|back|atEnd)\\b"
+    },
+    "window": {
+      "name": "support.function.window.nweeks",
+      "match": "\\b(sum|avg|count|lowest|highest|cumulative|prev|delta)\\b"
+    },
+    "scalar-function": {
+      "name": "support.function.scalar.nweeks",
+      "match": "\\b(min|max|clamp|round|floor|ceil|abs|sign|sqrt|exp|pow|log|mod|eq|neq|gt|gte|lt|lte|not|cond|random|rand|randn)\\b"
     },
     "function-call": {
       "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
@@ -99,31 +164,43 @@
     },
     "currency": {
       "name": "constant.numeric.currency.nweeks",
-      "match": "\\$[0-9]+(?:\\.[0-9]+)?"
+      "match": "\\$[0-9]+(?:\\.[0-9]+)?(?:k|m|bn|b)?(?![A-Za-z])"
     },
     "percent": {
       "name": "constant.numeric.percent.nweeks",
       "match": "[0-9]+(?:\\.[0-9]+)?%"
     },
+    "magnitude": {
+      "name": "constant.numeric.magnitude.nweeks",
+      "match": "\\b[0-9]+(?:\\.[0-9]+)?(?:k|m|bn|b)(?![A-Za-z])"
+    },
     "number-period": {
-      "match": "\\b([0-9]+(?:\\.[0-9]+)?)\\s*(/\\s*)?(day|days|wk|wks|week|weeks|mo|mos|month|months|qtr|quarter|quarters|yr|yrs|year|years)\\b",
+      "match": "\\b([0-9]+(?:\\.[0-9]+)?)\\s*(/\\s*|\\bper\\s+)?(d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|q|qtr|quarter|quarters|y|yr|yrs|year|years)\\b",
       "captures": {
         "1": { "name": "constant.numeric.nweeks" },
-        "2": { "name": "keyword.operator.nweeks" },
+        "2": { "name": "keyword.operator.cadence.nweeks" },
         "3": { "name": "support.type.period.nweeks" }
       }
     },
+    "cadence": {
+      "name": "keyword.operator.cadence.nweeks",
+      "match": "\\bper\\b"
+    },
     "period": {
       "name": "support.type.period.nweeks",
-      "match": "(?<=/)(day|wk|mo|qtr|yr)\\b"
+      "match": "(?<=/)(d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|q|qtr|quarter|quarters|y|yr|yrs|year|years)\\b"
     },
     "number": {
       "name": "constant.numeric.nweeks",
-      "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
+      "match": "\\b[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\\b"
+    },
+    "ternary": {
+      "name": "keyword.operator.ternary.nweeks",
+      "match": "[?:]"
     },
     "operator": {
       "name": "keyword.operator.nweeks",
-      "match": "[+\\-*/^=]"
+      "match": "<=|>=|==|!=|<|>|[+\\-*/^=]"
     }
   }
 }
