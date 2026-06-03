@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CellKind, CellStyle, RenderedGrid } from "../../lib/Evaluator";
-import { fmtDisplay, toCsv } from "../../lib/Render";
+import writeXlsxFile from "write-excel-file/browser";
+import { fmtDisplay, toCsv, toXlsx } from "../../lib/Render";
 import { RowFormat, Sheet } from "../../lib/Types";
 import { Chart, lineColor } from "./Chart";
 import { addRow, buildState, rawAt, setCell } from "./engine";
@@ -9,8 +10,9 @@ import { useColWidths } from "./hooks/useColWidths";
 import { useChartHeight } from "./hooks/useChartHeight";
 import { useScrollSync } from "./hooks/useScrollSync";
 
-function downloadFile(name: string, text: string, mime: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+function download(name: string, data: Blob | string, mime?: string): void {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -28,10 +30,11 @@ function DownloadMenu({ source, grid }: { source: string; grid: RenderedGrid }) 
     return () => window.removeEventListener("mousedown", close);
   }, [open]);
 
-  function pick(kind: "csv" | "nweeks") {
+  async function pick(kind: "csv" | "xlsx" | "nweeks") {
     setOpen(false);
-    if (kind === "csv") downloadFile("model.csv", toCsv(grid), "text/csv");
-    else downloadFile("model.nweeks", source, "text/plain");
+    if (kind === "csv") download("model.csv", toCsv(grid), "text/csv");
+    else if (kind === "xlsx") download("model.xlsx", await writeXlsxFile(toXlsx(grid)).toBlob());
+    else download("model.nweeks", source, "text/plain");
   }
 
   return (
@@ -42,6 +45,7 @@ function DownloadMenu({ source, grid }: { source: string; grid: RenderedGrid }) 
       {open ? (
         <div className="dl-menu">
           <button onClick={() => pick("csv")}>.csv</button>
+          <button onClick={() => pick("xlsx")}>.xlsx</button>
           <button onClick={() => pick("nweeks")}>.nweeks</button>
         </div>
       ) : null}
@@ -72,6 +76,39 @@ function stepFor(v: number): number {
   return 10 ** Math.floor(Math.log10(a)) / 10;
 }
 
+// Arrow-step a bare number, keeping any `$` prefix / `%` suffix. Returns null
+// when the text isn't a plain number (e.g. a formula or unit like `1000/mo`).
+function stepText(t: string, dir: number): string | null {
+  const m = t.trim().match(/^(\$)?(-?\d*\.?\d+)(%)?$/);
+  if (!m) return null;
+  const n = Number(m[2]);
+  const next = Math.round((n + stepFor(n) * dir) * 1e4) / 1e4;
+  return `${m[1] ?? ""}${next}${m[3] ?? ""}`;
+}
+
+function NoteTip({ note }: { note: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<DOMRect | null>(null);
+  return (
+    <span
+      ref={ref}
+      className="note-mark"
+      onPointerEnter={() => ref.current && setBox(ref.current.getBoundingClientRect())}
+      onPointerLeave={() => setBox(null)}
+    >
+      ⓘ
+      {box
+        ? createPortal(
+            <span className="note-tip" style={{ top: box.bottom + 4, left: Math.min(box.left, window.innerWidth - 320) }}>
+              {note}
+            </span>,
+            document.body,
+          )
+        : null}
+    </span>
+  );
+}
+
 function Cell({
   value,
   fmt,
@@ -84,7 +121,6 @@ function Cell({
   onEdit,
   onEditDone,
   onText,
-  onValue,
 }: {
   value: number;
   fmt: RowFormat;
@@ -97,7 +133,6 @@ function Cell({
   onEdit: () => void;
   onEditDone: (move: boolean) => void;
   onText: (t: string) => void;
-  onValue: (v: number) => void;
 }) {
   const td = useRef<HTMLTableCellElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -126,26 +161,12 @@ function Cell({
     if (editing) return;
     e.preventDefault();
     onSelect();
-    const startX = e.clientX;
-    const startV = value;
-    const step = stepFor(startV);
-    let moved = false;
-    const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - startX;
-      if (!moved && Math.abs(dx) > 3) moved = true;
-      if (moved) onValue(startV + dx * step);
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
   }
 
-  // Monospace: width tracks char count exactly, no DOM measuring needed.
+  // Monospace: width tracks char count exactly, no DOM measuring needed. Editor
+  // sits flush over the cell, growing rightward past it only when text is longer.
   const chars = Math.max(t.length + 1, 4);
-  const approxW = chars * 7.8 + 18;
+  const approxW = box ? Math.max(box.width, chars * 7.8 + 8) : 0;
   const left = box ? Math.max(8, Math.min(box.left, window.innerWidth - approxW - 8)) : 0;
 
   return (
@@ -163,7 +184,7 @@ function Cell({
             <input
               ref={input}
               className="cell-editor"
-              style={{ top: box.top, left, width: `calc(${chars}ch + 18px)` }}
+              style={{ top: box.top, left, height: box.height, width: approxW }}
               value={t}
               spellCheck={false}
               autoFocus
@@ -177,6 +198,13 @@ function Cell({
                 if (e.key === "Escape") {
                   e.preventDefault();
                   close(false, false);
+                }
+                if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                  const next = stepText(t, e.key === "ArrowUp" ? 1 : -1);
+                  if (next !== null) {
+                    e.preventDefault();
+                    setT(next);
+                  }
                 }
               }}
             />,
@@ -276,9 +304,6 @@ export function App({ initialSource }: { initialSource: string }) {
   }
   function commitCell(i: number, w: number, text: string) {
     if (sheet) commit(setCell(sheet, i, w, text));
-  }
-  function setCellValue(i: number, w: number, v: number) {
-    if (sheet) commit(setCell(sheet, i, w, rawFromVal(v)));
   }
   function submitRow() {
     if (!sheet) return;
@@ -418,6 +443,7 @@ export function App({ initialSource }: { initialSource: string }) {
                               >
                                 {r.name}
                               </span>
+                              {r.note ? <NoteTip note={r.note} /> : null}
                             </span>
                           </td>
                           {r.values.map((v, w) => (
@@ -443,7 +469,6 @@ export function App({ initialSource }: { initialSource: string }) {
                                 if (move) setSel({ i: Math.min((grid?.rows.length ?? 1) - 1, i + 1), w });
                               }}
                               onText={(text) => commitCell(i, w, text)}
-                              onValue={(nv) => setCellValue(i, w, nv)}
                             />
                           ))}
                           <td className="filler" />

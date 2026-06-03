@@ -345,9 +345,33 @@ table.grid .row-ctl {
 table.grid .row-name {
   flex: 1;
 }
+.note-mark {
+  flex: none;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: help;
+}
+.note-mark:hover {
+  color: var(--accent);
+}
+.note-tip {
+  position: fixed;
+  z-index: 60;
+  max-width: 300px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  pointer-events: none;
+}
 table.grid td.cell {
   position: relative;
-  cursor: ew-resize;
+  cursor: cell;
   user-select: none;
 }
 table.grid td.cell:hover {
@@ -375,17 +399,16 @@ table.grid td.cell.fx-formula::before {
 .cell-editor {
   position: fixed;
   z-index: 50;
+  box-sizing: border-box;
   max-width: 70vw;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  padding: 4px 8px;
+  border: 2px solid var(--accent);
+  border-radius: 0;
+  padding: 0 3px;
   font-family: inherit;
   font-size: 13px;
-  line-height: 1.45;
-  text-align: left;
+  text-align: right;
   white-space: nowrap;
   background: var(--panel);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
   outline: none;
 }
 

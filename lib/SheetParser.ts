@@ -14,7 +14,7 @@ function collapse(s: string): string {
   return s.trim().replace(/\s+/g, " ");
 }
 
-type RawRow = { name: string; chart: boolean; style: string | null; cells: string[]; section: string | null };
+type RawRow = { name: string; chart: boolean; style: string | null; cells: string[]; section: string | null; note: string | null };
 
 function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
   const raws: RawRow[] = [];
@@ -33,7 +33,12 @@ function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
       if (m) section = collapse(m[1]);
       continue;
     }
-    const parts = line.split("|");
+    // Strip a trailing `// comment` (note) before pipe-split, so the note may
+    // contain `|`. Style braces close before any `//`, so they're never cut.
+    const ci = line.indexOf("//");
+    const note = ci >= 0 ? line.slice(ci + 2).trim() || null : null;
+    const body = ci >= 0 ? line.slice(0, ci) : line;
+    const parts = body.split("|");
     let head = parts[0].trim();
     // A leading `*` marks the row as plotted on the chart by default.
     const chart = head.startsWith("*");
@@ -41,7 +46,7 @@ function scanRaw(src: string): { title: string | null; raws: RawRow[] } {
     const sm = head.match(STYLE_RE);
     const name = collapse(sm ? sm[1] : head);
     if (!name) continue;
-    raws.push({ name, chart, style: sm ? sm[2].trim() : null, cells: parts.slice(1).map((c) => c.trim()), section });
+    raws.push({ name, chart, style: sm ? sm[2].trim() : null, cells: parts.slice(1).map((c) => c.trim()), section, note });
   }
   return { title, raws };
 }
@@ -235,6 +240,7 @@ function buildRows(raws: RawRow[], ctx: ExprCtx): Result<Row[], string> {
       name: r.name,
       cells,
       section: r.section,
+      note: r.note,
       format: inferFormat(cells),
       chart: r.chart,
       style: style.value,

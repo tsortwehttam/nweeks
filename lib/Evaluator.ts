@@ -311,6 +311,7 @@ function cellKind(row: Row, w: number): CellKind {
 export type RenderedRow = {
   name: string;
   section: string | null;
+  note: string | null;
   format: Row["format"];
   chart: boolean;
   hidden: boolean;
@@ -393,7 +394,7 @@ export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null,
     }
     const style = resolveStyle(env, row.style, values);
     if (!style.ok) return err(`in row '${row.name}' style: ${style.error}`);
-    rows.push({ name: row.name, section: row.section, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, style: style.value });
+    rows.push({ name: row.name, section: row.section, note: row.note, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, style: style.value });
   }
   return ok({ title: sh.title, weeks, rows });
 }

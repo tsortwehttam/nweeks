@@ -139,4 +139,19 @@ const star = parseSheet("*X {line: red} | = 5");
 assert.ok(star.ok, star.ok ? "" : star.error);
 assert.ok(toSource(star.value).startsWith("*X {line: red}"));
 
+// EOL `// note` parses onto the row and survives a round-trip; `|` in the note is safe
+const noted = parseSheet("X {line: red} | = 5 | 9  // flat after launch | promo ends");
+assert.ok(noted.ok, noted.ok ? "" : noted.error);
+assert.equal(noted.value.rows[0].note, "flat after launch | promo ends");
+assert.ok(toSource(noted.value).includes("// flat after launch | promo ends"));
+
+// no note -> null, and round-trip emits no `//`
+const plain = parseSheet("X | = 5");
+assert.ok(plain.ok && plain.value.rows[0].note === null);
+assert.ok(!toSource(plain.value).includes("//"));
+
+// line-start `//` stays a title/section, not a row note
+const titled = parseSheet("// === T ===\n// --- Sec ---\nX | = 5");
+assert.ok(titled.ok && titled.value.rows[0].note === null && titled.value.rows[0].section === "Sec");
+
 console.log("Evaluator: ok");

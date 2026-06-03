@@ -1,6 +1,7 @@
+import type { Cell as XlsxCell, SheetData as XlsxData } from "write-excel-file/browser";
 import { RenderedGrid, RenderedRow } from "./Evaluator";
-import { Cell, Row, Sheet } from "./Types";
-import { fmtDate } from "./DateHelpers";
+import { Cell, Row, RowFormat, Sheet } from "./Types";
+import { fmtDate, fromSerial } from "./DateHelpers";
 
 const cellRaw = (c: Cell): string => (c.kind === "empty" ? "" : c.raw);
 
@@ -9,7 +10,8 @@ function rowLine(r: Row): string {
   while (cells.length && cells[cells.length - 1] === "") cells.pop();
   const label = r.styleSrc ? `${r.name} {${r.styleSrc}}` : r.name;
   const head = r.chart ? `*${label}` : label;
-  return [head, ...cells].join(" | ");
+  const line = [head, ...cells].join(" | ");
+  return r.note ? `${line}  // ${r.note}` : line;
 }
 
 export function fmtNum(n: number, dp = 4): string {
@@ -72,6 +74,28 @@ export function toCsv(grid: RenderedGrid): string {
     lines.push([row.name, ...row.values.map(fmt)].map(csvCell).join(","));
   }
   return `${lines.join("\n")}\n`;
+}
+
+const XLSX_FORMAT: Record<RowFormat, string> = {
+  number: "#,##0.00",
+  currency: '"$"#,##0.00',
+  percent: "0.00%",
+  date: "m/d/yyyy",
+};
+
+function xlsxCell(v: number, fmt: RowFormat): XlsxCell {
+  if (!Number.isFinite(v)) return null;
+  if (fmt === "date") return { value: fromSerial(Math.round(v)), type: Date, format: XLSX_FORMAT.date };
+  return { value: v, type: Number, format: XLSX_FORMAT[fmt] };
+}
+
+export function toXlsx(grid: RenderedGrid): XlsxData {
+  const head = (s: string): XlsxCell => ({ value: s, type: String, fontWeight: "bold" });
+  const header = [head("Row"), ...weekHeaders(grid.weeks).map(head)];
+  const rows = grid.rows
+    .filter((r) => !r.hidden)
+    .map((r) => [{ value: r.name, type: String }, ...r.values.map((v) => xlsxCell(v, r.format))]);
+  return [header, ...rows];
 }
 
 export function toTable(grid: RenderedGrid): string {

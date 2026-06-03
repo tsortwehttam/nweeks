@@ -81,6 +81,7 @@ export const RowSchema = z.object({
   name: z.string(),
   cells: z.array(CellSchema),
   section: z.string().nullable(),
+  note: z.string().nullable(),
   format: RowFormatSchema,
   chart: z.boolean(),
   style: StyleSchema,

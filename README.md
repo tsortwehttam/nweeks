@@ -31,20 +31,26 @@ A cell is one of two kinds:
 
 A formula covers everything from cross-row math to time-evolving projections like `grow`/`front`. A later formula supersedes an earlier one from its column onward. A bare value is just a point override — the active rule resumes in the next week.
 
+A trailing `// comment` annotates a row; it surfaces as a hover note (corner triangle) in the web UI and round-trips through the source. Everything after `//` is the note, so it may contain `|`:
+
+```
+Revenue | = Units Sold * Unit Price  // ex-VAT; promo pricing ends week 12
+```
+
 ## Cadence & distribution
 
 Any amount can carry a non-weekly cadence and it converts to a **weekly flow** automatically:
 
 ```
-Opex | = hold($12000/mo)     # ≈ $2769.23 every week  (12000 ÷ 52/12)
+Opex | = hold($12000/mo)     // ≈ $2769.23 every week  (12000 ÷ 52/12)
 ```
 
 When a cost is lumpy, choose how it lands across the period with a distribution wrapper:
 
 ```
-Rent      | = front($6500/mo)    # whole $6500 on the first week of each month
-Bonus     | = back($20000/qtr)   # on the last week of each quarter
-Insurance | = front($18000/yr)   # once a year
+Rent      | = front($6500/mo)    // whole $6500 on the first week of each month
+Bonus     | = back($20000/qtr)   // on the last week of each quarter
+Insurance | = front($18000/yr)   // once a year
 ```
 
 `spread` (the default) divides evenly; `front`/`atStart` and `back`/`atEnd` lump it. Sub-weekly cadences (`/day`) always spread.
@@ -90,7 +96,7 @@ Render the base, or pick a scenario with `--scenario bull` (CLI) or the header d
 
 ## Web UI
 
-`yarn nweeks serve model.nweeks` opens a live grid above a line chart. Click any cell to edit its source (`42`, `= A * B`, `= grow(...)`); blur/Enter commits, Esc cancels. Drag a cell left/right to scrub its value like a slider (writing a one-week override). Cell and line colors come from each row's optional `{…}` style block ([Styling](docs/SYNTAX.md#styling)). A small corner triangle marks **formula** cells and filled-forward **derived** values read dimmer, so authored vs computed cells are distinguishable at a glance. **Add row** appends a row from a name and first cell. Toggle a row's checkbox to plot it; the horizon slider re-renders for any number of weeks. Drag column headers (Shift/⌘-click for multiple) to resize. The download button exports `.csv` (raw values) or `.nweeks` (source). External edits to the file hot-reload.
+`yarn nweeks serve model.nweeks` opens a live grid above a line chart. Click any cell to edit its source (`42`, `= A * B`, `= grow(...)`); blur/Enter commits, Esc cancels. Cell and line colors come from each row's optional `{…}` style block ([Styling](docs/SYNTAX.md#styling)). A small corner triangle marks **formula** cells and filled-forward **derived** values read dimmer, so authored vs computed cells are distinguishable at a glance. **Add row** appends a row from a name and first cell. Toggle a row's checkbox to plot it; the horizon slider re-renders for any number of weeks. Drag column headers (Shift/⌘-click for multiple) to resize. The download button exports `.csv` (raw values) or `.nweeks` (source). External edits to the file hot-reload.
 
 ## VS Code syntax highlighting
 
