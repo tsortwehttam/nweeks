@@ -213,11 +213,26 @@ export function inferFormat(cells: Cell[]): RowFormat {
   return pct ? "percent" : "number";
 }
 
+// Functions whose result is a unitless boolean — their operands are tests, not
+// magnitudes, so the unit of a row referenced only inside one must not propagate.
+const BOOL_FNS = new Set(["gt", "gte", "lt", "lte", "eq", "neq", "not"]);
+
+// Collect referenced row names that contribute the row's *magnitude*, for format
+// inference. Comparison operands and `cond` predicates are skipped — a row used
+// only as a `x > 0 ? ...` test shouldn't tint this row's unit.
 function refNames(e: Expr, out: Set<string>): void {
   if (e.kind === "ref") out.add(e.name);
   else if (e.kind === "neg") refNames(e.expr, out);
   else if (e.kind === "op") { refNames(e.left, out); refNames(e.right, out); }
-  else if (e.kind === "call") for (const a of e.args) refNames(a, out);
+  else if (e.kind === "call") {
+    if (BOOL_FNS.has(e.name)) return;
+    if (e.name === "cond") {
+      for (let i = 1; i < e.args.length; i += 2) refNames(e.args[i], out);
+      if (e.args.length % 2 === 1) refNames(e.args[e.args.length - 1], out);
+      return;
+    }
+    for (const a of e.args) refNames(a, out);
+  }
 }
 
 function rowRefs(r: Row): Set<string> {

@@ -65,6 +65,16 @@ const rt2 = parseSheet(src);
 assert.ok(rt2.ok, rt2.ok ? "" : rt2.error);
 approx(val(src, "Price", "hi"), 3);
 
+// a currency row referenced only inside a comparison/cond predicate does not
+// tint a counting row's format; a value branch still propagates its unit
+const fmt = parseSheet(
+  ["Cost | $100", "Units | 5 | = Units[-1] + (Cost > 0 ? 1 : 0)", "Spend | = (Units > 0 ? Cost : 0)"].join("\n"),
+);
+assert.ok(fmt.ok, fmt.ok ? "" : fmt.error);
+const fmtOf = (n: string) => fmt.value.rows.find((r) => r.name === n)?.format;
+assert.equal(fmtOf("Units"), "number");
+assert.equal(fmtOf("Spend"), "currency");
+
 // meta directives parse, drop from rows, and round-trip through toSource
 const md = parseSheet(["__weeks__ | 24", "__scale__ | 0", "__fit__ | 1", "A | = 1"].join("\n"));
 assert.ok(md.ok, md.ok ? "" : md.error);
