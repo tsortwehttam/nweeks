@@ -121,6 +121,7 @@ body {
   background: #fff;
   text-align: left;
   padding: 6px 14px;
+  white-space: nowrap;
 }
 .dl-menu button:hover {
   background: #f3f4f6;

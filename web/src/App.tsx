@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CellKind, CellStyle, RenderedGrid } from "../../lib/Evaluator";
 import writeXlsxFile from "write-excel-file/browser";
-import { fmtDisplay, toCsv, toXlsx } from "../../lib/Render";
+import { fmtDisplay, monthlyGrid, toCsv, toXlsx } from "../../lib/Render";
 import { EMPTY_META, Meta, RowFormat, Sheet } from "../../lib/Types";
 import { Chart, lineColor } from "./Chart";
 import { addRow, buildState, rawAt, setCell } from "./engine";
@@ -30,11 +30,17 @@ function DownloadMenu({ source, grid }: { source: string; grid: RenderedGrid }) 
     return () => window.removeEventListener("mousedown", close);
   }, [open]);
 
-  async function pick(kind: "csv" | "xlsx" | "nweeks") {
+  async function pick(kind: "csv" | "csv-mo" | "xlsx" | "xlsx-mo" | "nweeks") {
     setOpen(false);
     if (kind === "csv") download("model.csv", toCsv(grid), "text/csv");
-    else if (kind === "xlsx") download("model.xlsx", await writeXlsxFile(toXlsx(grid)).toBlob());
-    else download("model.nweeks", source, "text/plain");
+    else if (kind === "csv-mo") {
+      const m = monthlyGrid(grid);
+      download("model-monthly.csv", toCsv(m.grid, m.labels), "text/csv");
+    } else if (kind === "xlsx") download("model.xlsx", await writeXlsxFile(toXlsx(grid)).toBlob());
+    else if (kind === "xlsx-mo") {
+      const m = monthlyGrid(grid);
+      download("model-monthly.xlsx", await writeXlsxFile(toXlsx(m.grid, m.labels)).toBlob());
+    } else download("model.nweeks", source, "text/plain");
   }
 
   return (
@@ -44,8 +50,10 @@ function DownloadMenu({ source, grid }: { source: string; grid: RenderedGrid }) 
       </button>
       {open ? (
         <div className="dl-menu">
-          <button onClick={() => pick("csv")}>.csv</button>
-          <button onClick={() => pick("xlsx")}>.xlsx</button>
+          <button onClick={() => pick("csv")}>.csv · weeks</button>
+          <button onClick={() => pick("csv-mo")}>.csv · months</button>
+          <button onClick={() => pick("xlsx")}>.xlsx · weeks</button>
+          <button onClick={() => pick("xlsx-mo")}>.xlsx · months</button>
           <button onClick={() => pick("nweeks")}>.nweeks</button>
         </div>
       ) : null}
@@ -426,11 +434,18 @@ export function App({ initialSource }: { initialSource: string }) {
                     {rows.map(({ r, i, head }) => (
                       <React.Fragment key={r.name}>
                         {head ? (
-                          <tr className="section">
-                            <td colSpan={grid.weeks + 2}>
-                              <span className="section-label">{head}</span>
-                            </td>
-                          </tr>
+                          (() => {
+                            const ss = grid.sections.find((s) => s.name === head);
+                            return (
+                              <tr className="section">
+                                <td colSpan={grid.weeks + 2} style={{ background: ss?.bg ?? undefined }}>
+                                  <span className="section-label" style={{ color: ss?.fg ?? undefined, fontWeight: ss?.bold ? 700 : undefined }}>
+                                    {head}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })()
                         ) : null}
                         <tr className={selected.includes(r.name) ? "on" : ""}>
                           <td className="row-head" style={{ background: r.style.cells[0]?.bg ?? undefined }}>

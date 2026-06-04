@@ -56,6 +56,6 @@ export function addRow(sheet: Sheet, name: string, first: string): Result<string
   if (!cell.ok) return cell;
   const section = sheet.rows[sheet.rows.length - 1]?.section ?? null;
   const style = { fg: null, bg: null, line: null, weight: null, bold: null, accent: null };
-  const row = { name: n, cells: [cell.value], section, note: null, format: "number" as const, chart: false, style, styleSrc: null };
+  const row = { name: n, cells: [cell.value], section, note: null, format: "number" as const, chart: false, style, styleSrc: null, agg: null };
   return ok(toSource({ ...sheet, rows: [...sheet.rows, row] }));
 }

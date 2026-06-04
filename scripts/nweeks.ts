@@ -6,7 +6,7 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { parseSheet } from "../lib/SheetParser";
 import { renderGrid } from "../lib/Evaluator";
-import { toCsv, toTable } from "../lib/Render";
+import { monthlyGrid, toCsv, toTable } from "../lib/Render";
 import { DEFAULT_WEEKS } from "../lib/Nweeks";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,6 +18,7 @@ const argv = yargs(hideBin(process.argv))
       .positional("file", { type: "string", demandOption: true })
       .option("weeks", { type: "number", default: DEFAULT_WEEKS, alias: "w" })
       .option("scenario", { type: "string", alias: "s" })
+      .option("month", { type: "boolean", default: false, alias: "m", describe: "roll up to period-months" })
       .option("out", { type: "string", alias: "o" }),
   )
   .command("eval <file>", "render to a readable table", (y) =>
@@ -69,11 +70,14 @@ if (cmd === "serve") {
     console.log(toTable(grid.value));
     process.exit(0);
   }
-  const csv = toCsv(grid.value);
+  const month = Boolean((argv as { month?: boolean }).month);
+  const roll = month ? monthlyGrid(grid.value) : null;
+  const csv = roll ? toCsv(roll.grid, roll.labels) : toCsv(grid.value);
   const out = (argv as { out?: string }).out;
   if (out) {
     writeFileSync(resolve(process.cwd(), out), csv, "utf8");
-    console.error(`wrote ${grid.value.rows.length} rows × ${weeks} weeks to ${out}`);
+    const span = roll ? `${roll.labels.length} months` : `${weeks} weeks`;
+    console.error(`wrote ${grid.value.rows.length} rows × ${span} to ${out}`);
   } else {
     process.stdout.write(csv);
   }

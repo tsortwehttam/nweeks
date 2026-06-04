@@ -74,6 +74,12 @@ export function toCss(c: Color): string {
   return `rgba(${n(c.r)}, ${n(c.g)}, ${n(c.b)}, ${Math.min(1, Math.max(0, c.a))})`;
 }
 
+// `#RRGGBB` (alpha dropped) — for sinks that only accept opaque hex (xlsx fills).
+export function toHex(c: Color): string {
+  const n = (x: number) => Math.round(Math.min(255, Math.max(0, x))).toString(16).padStart(2, "0");
+  return `#${n(c.r)}${n(c.g)}${n(c.b)}`;
+}
+
 function asNum(v: Value): Result<number, string> {
   return isColor(v) ? err("expected a number, got a color") : ok(v);
 }

@@ -1,6 +1,7 @@
 import type { Cell as XlsxCell, SheetData as XlsxData } from "write-excel-file/browser";
-import { RenderedGrid, RenderedRow } from "./Evaluator";
-import { Cell, Row, RowFormat, Sheet } from "./Types";
+import { periodIndex, RenderedGrid, RenderedRow } from "./Evaluator";
+import { AggMode, Cell, Row, RowFormat, Sheet } from "./Types";
+import { WEEKS_PER } from "./Periods";
 import { fmtDate, fromSerial } from "./DateHelpers";
 import { Layout, hasRef, toFormula } from "./XlsxFormula";
 
@@ -46,11 +47,15 @@ export function toSource(sheet: Sheet): string {
   if (m.weeks !== null) lines.push(`__weeks__ | ${m.weeks}`);
   if (m.scale !== null) lines.push(`__scale__ | ${m.scale ? 1 : 0}`);
   if (m.fit !== null) lines.push(`__fit__ | ${m.fit ? 1 : 0}`);
+  const secSrc = new Map(sheet.sections.map((s) => [s.name, s.styleSrc]));
   let section: string | null = null;
   for (const r of sheet.rows) {
     if (r.section !== section) {
       section = r.section;
-      if (section) lines.push("", `// --- ${section} ---`);
+      if (section) {
+        const ss = secSrc.get(section);
+        lines.push("", ss ? `// --- ${section} --- {${ss}}` : `// --- ${section} ---`);
+      }
     }
     lines.push(rowLine(r));
   }
@@ -70,8 +75,44 @@ function weekHeaders(weeks: number): string[] {
   return Array.from({ length: weeks }, (_, i) => `W${i}`);
 }
 
-export function toCsv(grid: RenderedGrid): string {
-  const header = ["Row", ...weekHeaders(grid.weeks)];
+// Group week indices into period-months on the absolute week grid (a month is
+// 52/12 ≈ 4.333 weeks), so months line up with `front`/`back`/`grow(/mo)`.
+function monthGroups(weeks: number): number[][] {
+  const wpm = WEEKS_PER.mo;
+  const groups: number[][] = [];
+  for (let w = 0; w < weeks; w += 1) (groups[periodIndex(w, wpm)] ??= []).push(w);
+  return groups.filter((g) => g && g.length > 0);
+}
+
+function aggMode(r: RenderedRow): AggMode {
+  return r.agg ?? (r.format === "date" ? "first" : "sum");
+}
+
+function aggOne(vals: number[], idxs: number[], mode: AggMode): number {
+  const xs = idxs.map((i) => vals[i]).filter(Number.isFinite);
+  if (xs.length === 0) return NaN;
+  if (mode === "first") return xs[0];
+  if (mode === "last") return xs[xs.length - 1];
+  if (mode === "min") return Math.min(...xs);
+  if (mode === "max") return Math.max(...xs);
+  const sum = xs.reduce((a, b) => a + b, 0);
+  return mode === "avg" ? sum / xs.length : sum;
+}
+
+// Collapse a weekly grid into one column per period-month, aggregating each row
+// by its `agg` rule. Returns the rolled grid plus `M1…Mn` column labels.
+export function monthlyGrid(grid: RenderedGrid): { grid: RenderedGrid; labels: string[] } {
+  const groups = monthGroups(grid.weeks);
+  const labels = groups.map((_, i) => `M${i + 1}`);
+  const rows = grid.rows.map((r) => {
+    const mode = aggMode(r);
+    return { ...r, values: groups.map((idxs) => aggOne(r.values, idxs, mode)), kinds: groups.map(() => "derived" as const) };
+  });
+  return { grid: { ...grid, weeks: groups.length, rows }, labels };
+}
+
+export function toCsv(grid: RenderedGrid, headers?: string[]): string {
+  const header = ["Row", ...(headers ?? weekHeaders(grid.weeks))];
   const lines = [header.map(csvCell).join(",")];
   for (const row of grid.rows) {
     if (row.hidden) continue;
@@ -94,6 +135,7 @@ function xlsxCell(v: number, fmt: RowFormat): XlsxCell {
   return { value: v, type: Number, format: XLSX_FORMAT[fmt] };
 }
 
+<<<<<<< HEAD
 // Map each visible row to its emitted Excel row, mirroring the layout below
 // (section headers occupy a line, hidden rows are skipped). Week 0 is column B
 // since column A holds row labels.
@@ -117,13 +159,31 @@ export function toXlsx(grid: RenderedGrid): XlsxData {
   const head = (s: string): XlsxCell => ({ value: s, type: String, fontWeight: "bold" });
   const header = [head("Row"), ...weekHeaders(grid.weeks).map(head)];
   const layout = xlsxLayout(grid);
+=======
+export function toXlsx(grid: RenderedGrid, headers?: string[]): XlsxData {
+  const head = (s: string): XlsxCell => ({ value: s, type: String, fontWeight: "bold" });
+  const cols = headers ?? weekHeaders(grid.weeks);
+  const header = [head("Row"), ...cols.map(head)];
+  const secStyles = new Map(grid.sections.map((s) => [s.name, s]));
+  const sectionCell = (name: string): XlsxCell => {
+    const s = secStyles.get(name);
+    return {
+      value: name,
+      type: String,
+      fontWeight: s ? (s.bold ? "bold" : undefined) : "bold",
+      textColor: s?.fg ?? undefined,
+      backgroundColor: s?.bg ?? undefined,
+      columnSpan: cols.length + 1,
+    };
+  };
+>>>>>>> 92c127f (wip)
   const rows: XlsxCell[][] = [];
   let section: string | null = null;
   for (const r of grid.rows) {
     if (r.hidden) continue;
     if (r.section !== section) {
       section = r.section;
-      if (section) rows.push([head(section)]);
+      if (section) rows.push([sectionCell(section)]);
     }
     const cells = r.values.map((v, w) => {
       const e = r.exprs[w];

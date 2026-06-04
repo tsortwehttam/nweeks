@@ -7,7 +7,7 @@ An `.nweeks` file is a UTF-8 text grid. Lines are one of: a comment, a title, a 
 
 // a comment
 
-// --- section name ---       (groups following rows in the table / UI)
+// --- section name ---       (groups following rows; takes an optional {style})
 
 Row Label {style} | cell | cell | cell ...
 
@@ -141,6 +141,7 @@ constant expression.
 | `line` | per row | chart line color |
 | `weight` | per row | chart line thickness |
 | `bold` | per row | bold the row's text when the expression is non-zero (`bold: 1`) |
+| `agg` | per row | how the row collapses per month on **monthly export** (see [Monthly export](#monthly-export)) — not a color |
 | *(bare token)* | per row | **accent** — backfills any unset channel (`fg`/`line` = accent, `bg` = a faint tint) |
 
 ```
@@ -161,6 +162,44 @@ preserved across edits.
 - **`mix(a, b, t)`** — blend two colors, `t` from 0 (all `a`) to 1 (all `b`).
 - **`shade(c, t)`** — `t > 0` lightens toward white, `t < 0` darkens toward black.
 - **`alpha(c, a)`** — set opacity (0–1).
+
+### Section headings
+
+A section header takes the **same `{…}` block** as a row, resolved once (no per-cell
+`value` in scope). Use it to color the heading band in the web UI and in xlsx
+export (CSV is unstyled). Headings are **bold by default**; `bold: 0` turns it off.
+
+```
+// --- Cash Position --- {bg: navy, fg: white}
+// --- Trade Spend --- {bg: shade(crimson, 0.6)}
+```
+
+`fg`/`bg`/`bold`/accent apply; `agg` and chart channels (`line`/`weight`) are ignored.
+
+## Monthly export
+
+The weekly grid can be rolled up to **one column per period-month** (a month is
+`52/12 ≈ 4.333` weeks on the absolute week grid, so months line up with
+`front`/`back`/`grow(/mo)`). In the web UI the download menu offers `.csv · months`
+and `.xlsx · months`; on the CLI add `--month` (`-m`) to `render`.
+
+Each row collapses by its `agg` rule, set in the `{…}` block:
+
+| `agg` | use for |
+|-------|---------|
+| `sum` *(default)* | flows — sales, fees, spend, units ordered |
+| `last` | month-**end** balances — `Cash End`, `Inventory End` |
+| `first` | month-**start** balances — `Cash Start`; also the default for date rows |
+| `avg` / `min` / `max` | rates, headroom, peaks |
+
+```
+Cash Start {agg: first} | $51000 | = Cash End[-1]
+Sales                   | = grow(1000/mo, +5%/mo)   # sums by default
+Cash End   {agg: last}  | = Cash Start + Cash Net
+```
+
+A date row (lead value `monday`) defaults to `first`, so it reports each month's
+start date. `agg` only affects monthly export — the weekly grid is unchanged.
 
 ## Scenarios
 
@@ -217,7 +256,7 @@ builtins, references to hidden (`_`) rows, and `date`-formatted rows.
 ## CLI
 
 ```
-nweeks render <file> [--weeks N] [--scenario name] [--out file]   # CSV (default 13 weeks, stdout)
+nweeks render <file> [--weeks N] [--scenario name] [--month] [--out file]   # CSV (default 13 weeks, stdout); --month rolls up to period-months
 nweeks eval   <file> [--weeks N] [--scenario name]                # aligned table
 nweeks parse  <file>                                              # parsed sheet as JSON
 nweeks serve  <file>                                              # live web UI

@@ -1,5 +1,5 @@
 import { Result, err, ok } from "./CoreTypings";
-import { Cell, Expr, Meta, Qty, Row, RowFormat, Scenario, Sheet, Style } from "./Types";
+import { AGG_MODES, AggMode, Cell, Expr, Meta, Qty, Row, RowFormat, Scenario, Section, Sheet, Style } from "./Types";
 import { parseExpr, ExprCtx, BUILTINS } from "./ExprParser";
 import { PROJECTION_FORMS, DISTRIBUTION_FORMS } from "./Forms";
 
@@ -9,6 +9,7 @@ const DIRECTIVE_RE = /^__([a-z]+)__$/i;
 const SCENARIO_OPEN = /^#([A-Za-z_][A-Za-z0-9_-]*)\s*\{/;
 const STYLE_RE = /^(.*?)\s*\{([\s\S]*)\}\s*$/;
 const STYLE_KEYS = new Set(["fg", "bg", "line", "weight", "bold"]);
+const AGG_SET = new Set<string>(AGG_MODES);
 const EMPTY_STYLE: Style = { fg: null, bg: null, line: null, weight: null, bold: null, accent: null };
 
 function collapse(s: string): string {
@@ -16,9 +17,19 @@ function collapse(s: string): string {
 }
 
 type RawRow = { name: string; chart: boolean; style: string | null; cells: string[]; section: string | null; note: string | null };
+type RawSection = { name: string; style: string | null };
 
-function scanRaw(src: string): { title: string | null; raws: RawRow[]; directives: Map<string, string> } {
+// `// --- Name --- {style}` → name + raw style body. The lazy SECTION_RE keeps a
+// trailing `{...}` (no dashes after it) inside its capture, so split it off here.
+function parseSection(inner: string): RawSection {
+  const sm = inner.match(STYLE_RE);
+  const body = sm ? sm[1] : inner;
+  return { name: collapse(body.replace(/-+\s*$/, "")), style: sm ? sm[2].trim() : null };
+}
+
+function scanRaw(src: string): { title: string | null; raws: RawRow[]; sections: RawSection[]; directives: Map<string, string> } {
   const raws: RawRow[] = [];
+  const sections: RawSection[] = [];
   const directives = new Map<string, string>();
   let section: string | null = null;
   let title: string | null = null;
@@ -32,7 +43,11 @@ function scanRaw(src: string): { title: string | null; raws: RawRow[]; directive
         continue;
       }
       const m = t.match(SECTION_RE);
-      if (m) section = collapse(m[1]);
+      if (m) {
+        const sec = parseSection(m[1]);
+        section = sec.name;
+        if (!sections.some((s) => s.name === sec.name)) sections.push(sec);
+      }
       continue;
     }
     // Strip a trailing `// comment` (note) before pipe-split, so the note may
@@ -56,7 +71,7 @@ function scanRaw(src: string): { title: string | null; raws: RawRow[]; directive
     }
     raws.push({ name, chart, style: sm ? sm[2].trim() : null, cells, section, note });
   }
-  return { title, raws, directives };
+  return { title, raws, sections, directives };
 }
 
 function parseBool(s: string): boolean | null {
@@ -146,11 +161,20 @@ function splitTop(s: string): string[] {
   return out.map((p) => p.trim()).filter(Boolean);
 }
 
-function parseStyle(src: string, ctx: ExprCtx): Result<Style, string> {
+// A `{ ... }` block holds style channels plus the `agg:` export directive. `agg`
+// is pulled out here (sections ignore it); everything else feeds the style.
+function parseStyle(src: string, ctx: ExprCtx): Result<{ style: Style; agg: AggMode | null }, string> {
   const style: Style = { ...EMPTY_STYLE };
+  let agg: AggMode | null = null;
   for (const piece of splitTop(src)) {
     const colon = piece.indexOf(":");
     const key = colon >= 0 ? piece.slice(0, colon).trim() : "";
+    if (key === "agg") {
+      const v = piece.slice(colon + 1).trim().toLowerCase();
+      if (!AGG_SET.has(v)) return err(`unknown agg '${v}' (use ${AGG_MODES.join("/")})`);
+      agg = v as AggMode;
+      continue;
+    }
     if (STYLE_KEYS.has(key)) {
       const e = parseExpr(piece.slice(colon + 1), ctx);
       if (!e.ok) return e;
@@ -161,7 +185,7 @@ function parseStyle(src: string, ctx: ExprCtx): Result<Style, string> {
     if (!e.ok) return e;
     style.accent = e.value;
   }
-  return ok(style);
+  return ok({ style, agg });
 }
 
 export function classifyCell(raw: string, ctx: ExprCtx): Result<Cell, string> {
@@ -273,8 +297,8 @@ function buildRows(raws: RawRow[], ctx: ExprCtx): Result<Row[], string> {
       if (!cell.ok) return err(`in row '${r.name}' week ${i}: ${cell.error}`);
       cells.push(cell.value);
     }
-    const style = r.style ? parseStyle(r.style, ctx) : ok(EMPTY_STYLE);
-    if (!style.ok) return err(`in row '${r.name}' style: ${style.error}`);
+    const attrs = r.style ? parseStyle(r.style, ctx) : ok({ style: EMPTY_STYLE, agg: null });
+    if (!attrs.ok) return err(`in row '${r.name}' style: ${attrs.error}`);
     rows.push({
       name: r.name,
       cells,
@@ -282,8 +306,9 @@ function buildRows(raws: RawRow[], ctx: ExprCtx): Result<Row[], string> {
       note: r.note,
       format: inferFormat(cells),
       chart: r.chart,
-      style: style.value,
+      style: attrs.value.style,
       styleSrc: r.style,
+      agg: attrs.value.agg,
     });
   }
   return ok(rows);
@@ -292,7 +317,7 @@ function buildRows(raws: RawRow[], ctx: ExprCtx): Result<Row[], string> {
 export function parseSheet(src: string): Result<Sheet, string> {
   const split = splitScenarios(src);
   if (!split.ok) return split;
-  const { title, raws, directives } = scanRaw(split.value.base);
+  const { title, raws, sections: rawSecs, directives } = scanRaw(split.value.base);
   const names = new Set<string>();
   for (const r of raws) {
     if (BUILTINS.has(r.name)) return err(`row name '${r.name}' is reserved`);
@@ -319,5 +344,11 @@ export function parseSheet(src: string): Result<Sheet, string> {
     target.rows.push(...orows.value);
     byName.set(sc.name, target);
   }
-  return ok({ title, rows: resolveFormats(rows.value), scenarios: [...byName.values()], meta: parseMeta(directives) });
+  const sections: Section[] = [];
+  for (const s of rawSecs) {
+    const attrs = s.style ? parseStyle(s.style, ctx) : ok({ style: EMPTY_STYLE, agg: null });
+    if (!attrs.ok) return err(`in section '${s.name}' style: ${attrs.error}`);
+    sections.push({ name: s.name, style: attrs.value.style, styleSrc: s.style });
+  }
+  return ok({ title, rows: resolveFormats(rows.value), scenarios: [...byName.values()], sections, meta: parseMeta(directives) });
 }

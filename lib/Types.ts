@@ -64,6 +64,13 @@ export type Cell = z.infer<typeof CellSchema>;
 export const RowFormatSchema = z.enum(["number", "currency", "percent", "date"]);
 export type RowFormat = z.infer<typeof RowFormatSchema>;
 
+// How a row's weekly values collapse into one value per period when exporting
+// by month. `sum` fits flows (sales, fees); `last`/`first` fit balances
+// (month-end / month-start positions); `avg`/`min`/`max` round it out.
+export const AGG_MODES = ["sum", "first", "last", "avg", "min", "max"] as const;
+export const AggSchema = z.enum(AGG_MODES);
+export type AggMode = z.infer<typeof AggSchema>;
+
 // Each channel is an optional expression; `fg`/`bg` evaluate per cell (with
 // `value` in scope), `line`/`weight` once per row. `accent` (a bare color)
 // backfills any unset channel.
@@ -86,8 +93,18 @@ export const RowSchema = z.object({
   chart: z.boolean(),
   style: StyleSchema,
   styleSrc: z.string().nullable(),
+  agg: AggSchema.nullable(),
 });
 export type Row = z.infer<typeof RowSchema>;
+
+// A section heading (`// --- Name --- {style}`). The style block reuses the row
+// style grammar but resolves once (no per-cell `value` in scope).
+export const SectionSchema = z.object({
+  name: z.string(),
+  style: StyleSchema,
+  styleSrc: z.string().nullable(),
+});
+export type Section = z.infer<typeof SectionSchema>;
 
 // A named bag of row overrides applied before rendering; rows must reference
 // existing base rows (override-only). Overlay merge happens in ScenarioUtils.
@@ -112,6 +129,7 @@ export const SheetSchema = z.object({
   title: z.string().nullable(),
   rows: z.array(RowSchema),
   scenarios: z.array(ScenarioSchema).default([]),
+  sections: z.array(SectionSchema).default([]),
   meta: MetaSchema.default(EMPTY_META),
 });
 export type Sheet = z.infer<typeof SheetSchema>;

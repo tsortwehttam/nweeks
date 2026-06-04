@@ -1,8 +1,8 @@
 import { Result, err, ok } from "./CoreTypings";
-import { Color, Expr, Qty, Row, Sheet, Style, Value } from "./Types";
+import { AggMode, Color, Expr, Qty, Row, Section, Sheet, Style, Value } from "./Types";
 import { Period, weeksPer } from "./Periods";
 import { FNS } from "./Functions";
-import { COLOR_FNS, isColor, tint, toCss } from "./Colors";
+import { COLOR_FNS, isColor, tint, toCss, toHex } from "./Colors";
 import { PROJECTION_FORMS, WINDOW_FORMS, DISTRIBUTION_FORMS } from "./Forms";
 import { applyScenario } from "./ScenarioUtils";
 import { mondaySerial } from "./DateHelpers";
@@ -157,7 +157,7 @@ function isPeriodMid(w: number, wpm: number): boolean {
 }
 
 // Which period (0-based) week `w` falls in, on the absolute week grid.
-function periodIndex(w: number, wpm: number): number {
+export function periodIndex(w: number, wpm: number): number {
   let m = Math.floor((w + 0.5) / wpm);
   while (Math.round(m * wpm) > w) m -= 1;
   while (Math.round((m + 1) * wpm) <= w) m += 1;
@@ -345,12 +345,18 @@ export type RenderedRow = {
   kinds: CellKind[];
   exprs: (Expr | null)[];
   style: RowStyle;
+  agg: AggMode | null;
 };
+
+// A section heading's resolved look, keyed by name. Colors are `#RRGGBB` so both
+// the web UI (CSS) and xlsx fills can consume them directly.
+export type SectionStyle = { name: string; fg: string | null; bg: string | null; bold: boolean };
 
 export type RenderedGrid = {
   title: string | null;
   weeks: number;
   rows: RenderedRow[];
+  sections: SectionStyle[];
 };
 
 function evalColorAt(env: Env, expr: Expr, w: number, value: number): Result<Color, string> {
@@ -404,6 +410,37 @@ function resolveStyle(env: Env, style: Style, values: number[]): Result<RowStyle
   return ok({ cells, line: line ? toCss(line) : null, weight });
 }
 
+// A section heading resolves once (no per-cell `value`): `accent` backfills,
+// `bg` falls back to a tint of the accent, and headings bold by default unless
+// `bold: 0` turns it off.
+function resolveSection(env: Env, s: Section): Result<SectionStyle, string> {
+  let accent: Color | null = null;
+  if (s.style.accent) {
+    const a = evalColorAt(env, s.style.accent, 0, 0);
+    if (!a.ok) return a;
+    accent = a.value;
+  }
+  let fg = accent;
+  if (s.style.fg) {
+    const c = evalColorAt(env, s.style.fg, 0, 0);
+    if (!c.ok) return c;
+    fg = c.value;
+  }
+  let bg = accent ? tint(accent) : null;
+  if (s.style.bg) {
+    const c = evalColorAt(env, s.style.bg, 0, 0);
+    if (!c.ok) return c;
+    bg = c.value;
+  }
+  let bold = true;
+  if (s.style.bold) {
+    const n = evalNum(env, s.style.bold, { w: 0, since: 0, value: 0 });
+    if (!n.ok) return n;
+    bold = n.value !== 0;
+  }
+  return ok({ name: s.name, fg: fg ? toHex(fg) : null, bg: bg ? toHex(bg) : null, bold });
+}
+
 export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null, anchor?: number): Result<RenderedGrid, string> {
   const applied = scenario ? applyScenario(sheet, scenario) : ok(sheet);
   if (!applied.ok) return applied;
@@ -423,7 +460,17 @@ export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null,
     }
     const style = resolveStyle(env, row.style, values);
     if (!style.ok) return err(`in row '${row.name}' style: ${style.error}`);
+<<<<<<< HEAD
     rows.push({ name: row.name, section: row.section, note: row.note, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, exprs, style: style.value });
+=======
+    rows.push({ name: row.name, section: row.section, note: row.note, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, style: style.value, agg: row.agg });
+>>>>>>> 92c127f (wip)
   }
-  return ok({ title: sh.title, weeks, rows });
+  const sections: SectionStyle[] = [];
+  for (const s of sh.sections) {
+    const ss = resolveSection(env, s);
+    if (!ss.ok) return err(`in section '${s.name}' style: ${ss.error}`);
+    sections.push(ss.value);
+  }
+  return ok({ title: sh.title, weeks, rows, sections });
 }
