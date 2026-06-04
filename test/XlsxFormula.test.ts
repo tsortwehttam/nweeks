@@ -1,28 +1,35 @@
 import assert from "node:assert/strict";
 import { render } from "../lib/Nweeks";
-import { toXlsx } from "../lib/Render";
-import type { Cell as XlsxCell } from "write-excel-file/browser";
+import { toXlsx, toXlsxMonthly } from "../lib/Render";
+import type { Cell as XlsxCell, SheetData } from "write-excel-file/browser";
 
-// Pull the formula body of a named row's week-`w` cell, or `null` if it was
-// emitted as a static value. Column A is the label, so week 0 is index 1.
+function findRow(data: SheetData, name: string): XlsxCell[] {
+  const i = data.findIndex((row) => row[0] && (row[0] as { value?: unknown }).value === name);
+  assert.ok(i > 0, `row ${name} missing`);
+  return data[i];
+}
+
+// Pull the formula body of a cell, or `null` if it was emitted as a static
+// value. Column A is the label, so week 0 is index 1.
+function formulaCell(c: XlsxCell): string | null {
+  const cell = c as (Exclude<XlsxCell, null> & { type?: unknown; value?: unknown }) | null;
+  return cell && cell.type === "Formula" ? String(cell.value) : null;
+}
+
+// Pull the formula body of a named row's week-`w` cell, or `null` if static.
 function formulaAt(src: string, name: string, w: number, weeks = 6): string | null {
   const r = render(src, weeks, null);
   assert.ok(r.ok, r.ok ? "" : r.error);
   const data = toXlsx(r.value);
-  const header = data[0];
-  const rowIdx = data.findIndex((row) => row[0] && (row[0] as { value?: unknown }).value === name);
-  assert.ok(rowIdx > 0, `row ${name} missing`);
-  assert.equal(header.length, weeks + 1);
-  const c = data[rowIdx][w + 1] as Exclude<XlsxCell, null> & { type?: unknown };
-  return c && c.type === "Formula" ? String((c as { value: string }).value) : null;
+  // header: Row + weeks + Total
+  assert.equal(data[0].length, weeks + 2);
+  return formulaCell(findRow(data, name)[w + 1]);
 }
 
 function valueAt(src: string, name: string, w: number, weeks = 6): unknown {
   const r = render(src, weeks, null);
   assert.ok(r.ok, r.ok ? "" : r.error);
-  const data = toXlsx(r.value);
-  const rowIdx = data.findIndex((row) => row[0] && (row[0] as { value?: unknown }).value === name);
-  const c = data[rowIdx][w + 1] as { value?: unknown } | null;
+  const c = findRow(toXlsx(r.value), name)[w + 1] as { value?: unknown } | null;
   return c ? c.value : null;
 }
 
@@ -62,5 +69,29 @@ assert.equal(valueAt("_H | 7\nX | = _H * 2", "X", 0), 14);
 
 // untranslatable forms (projections) fall back to the computed number
 assert.equal(formulaAt("X | = grow(100, +10%/wk)", "X", 1), null);
+
+// `week` builtin maps to the column offset from week 0
+assert.equal(formulaAt("X | = week * 2", "X", 0), "((COLUMN()-2)*2)");
+
+// trailing Total column folds the row by its agg rule (sum default, last/etc.)
+function totalAt(src: string, name: string, weeks = 6): string | null {
+  const r = render(src, weeks, null);
+  assert.ok(r.ok, r.ok ? "" : r.error);
+  return formulaCell(findRow(toXlsx(r.value), name)[weeks + 1]);
+}
+assert.equal(totalAt("F | 10", "F"), "SUM(B2:G2)");
+assert.equal(totalAt("F {agg: avg} | 10", "F"), "AVERAGE(B2:G2)");
+assert.equal(totalAt("F {agg: last} | 10", "F"), "G2");
+
+// monthly sheet rolls each month's weeks up as a live cross-sheet formula
+function monthAt(src: string, name: string, m: number, weeks: number): string | null {
+  const r = render(src, weeks, null);
+  assert.ok(r.ok, r.ok ? "" : r.error);
+  return formulaCell(findRow(toXlsxMonthly(r.value), name)[m + 1]);
+}
+// 6 weeks ≈ 1.4 months: month 0 spans weeks 0-3, month 1 weeks 4-5
+assert.equal(monthAt("F | 10", "F", 0, 6), "SUM(Weekly!B2:E2)");
+assert.equal(monthAt("F | 10", "F", 1, 6), "SUM(Weekly!F2:G2)");
+assert.equal(monthAt("B {agg: last} | 10", "B", 0, 6), "Weekly!E2");
 
 console.log("XlsxFormula: ok");

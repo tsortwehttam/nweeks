@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CellKind, CellStyle, RenderedGrid } from "../../lib/Evaluator";
 import writeXlsxFile from "write-excel-file/browser";
-import { fmtDisplay, monthlyGrid, toCsv, toXlsx } from "../../lib/Render";
+import { MONTHLY_SHEET, WEEKLY_SHEET, fmtDisplay, monthlyGrid, toCsv, toXlsx, toXlsxMonthly } from "../../lib/Render";
 import { EMPTY_META, Meta, RowFormat, Sheet } from "../../lib/Types";
 import { Chart, lineColor } from "./Chart";
 import { addRow, buildState, rawAt, setCell } from "./engine";
@@ -38,8 +38,11 @@ function DownloadMenu({ source, grid }: { source: string; grid: RenderedGrid }) 
       download("model-monthly.csv", toCsv(m.grid, m.labels), "text/csv");
     } else if (kind === "xlsx") download("model.xlsx", await writeXlsxFile(toXlsx(grid)).toBlob());
     else if (kind === "xlsx-mo") {
-      const m = monthlyGrid(grid);
-      download("model-monthly.xlsx", await writeXlsxFile(toXlsx(m.grid, m.labels)).toBlob());
+      const book = [
+        { data: toXlsx(grid), sheet: WEEKLY_SHEET },
+        { data: toXlsxMonthly(grid), sheet: MONTHLY_SHEET },
+      ];
+      download("model-monthly.xlsx", await writeXlsxFile(book).toBlob());
     } else download("model.nweeks", source, "text/plain");
   }
 

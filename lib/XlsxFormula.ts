@@ -1,12 +1,14 @@
-import { Expr } from "./Types";
+import { AggMode, Expr } from "./Types";
 import { qtyToWeekly } from "./Evaluator";
 import { WINDOW_FORMS } from "./Forms";
 
 // Where each named row and the first week column live in the emitted sheet, so a
-// row reference can be turned into an A1 address.
+// row reference can be turned into an A1 address. `sheet`, when set, qualifies
+// every address (`Weekly!B2`) so one sheet can reference another's cells.
 export type Layout = {
   rowOf: Map<string, number>; // row name -> 1-based Excel row
   firstCol: number; // 1-based Excel column of week 0
+  sheet?: string;
 };
 
 function colLetter(n: number): string {
@@ -24,16 +26,32 @@ function lit(n: number): string | null {
   return Number.isFinite(n) ? String(n) : null;
 }
 
+function qualify(L: Layout, addr: string): string {
+  return L.sheet ? `${L.sheet}!${addr}` : addr;
+}
+
 function cell(L: Layout, name: string, w: number): string | null {
   const r = L.rowOf.get(name);
   if (r === undefined || w < 0) return null;
-  return colLetter(L.firstCol + w) + r;
+  return qualify(L, colLetter(L.firstCol + w) + r);
 }
 
 function range(L: Layout, name: string, lo: number, hi: number): string | null {
   const r = L.rowOf.get(name);
   if (r === undefined) return null;
-  return `${colLetter(L.firstCol + lo) + r}:${colLetter(L.firstCol + hi) + r}`;
+  return qualify(L, `${colLetter(L.firstCol + lo) + r}:${colLetter(L.firstCol + hi) + r}`);
+}
+
+// Collapse a row's week span `[lo,hi]` into one cell per the `agg` rule, as a
+// live formula. `first`/`last` pick an endpoint; the rest fold a range. Used for
+// the weekly Total column and the cross-sheet Monthly rollup.
+export function aggFormula(mode: AggMode, L: Layout, name: string, lo: number, hi: number): string | null {
+  if (mode === "first") return cell(L, name, lo);
+  if (mode === "last") return cell(L, name, hi);
+  const rng = range(L, name, lo, hi);
+  if (rng === null) return null;
+  const fn = mode === "avg" ? "AVERAGE" : mode === "min" ? "MIN" : mode === "max" ? "MAX" : "SUM";
+  return `${fn}(${rng})`;
 }
 
 // Constant-fold a window argument (offsets like -1, 0, 4) to a number; bails on
@@ -178,7 +196,10 @@ export function toFormula(e: Expr, w: number, L: Layout): string | null {
     return l === null || r === null ? null : `(${l}${e.op}${r})`;
   }
   if (e.kind === "call") return callFormula(e.name, e.args, w, L);
-  return null; // builtin, color
+  // `week` is the 0-based column offset from week 0; the rest (since/value/
+  // monday) have no static Excel analog, so callers fall back to the number.
+  if (e.kind === "builtin") return e.name === "week" ? `(COLUMN()-${L.firstCol})` : null;
+  return null; // color
 }
 
 // Whether an expression depends on other cells/functions — i.e. is worth a live

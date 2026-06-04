@@ -3,7 +3,10 @@ import { periodIndex, RenderedGrid, RenderedRow } from "./Evaluator";
 import { AggMode, Cell, Row, RowFormat, Sheet } from "./Types";
 import { WEEKS_PER } from "./Periods";
 import { fmtDate, fromSerial } from "./DateHelpers";
-import { Layout, hasRef, toFormula } from "./XlsxFormula";
+import { Layout, aggFormula, hasRef, toFormula } from "./XlsxFormula";
+
+export const WEEKLY_SHEET = "Weekly";
+export const MONTHLY_SHEET = "Monthly";
 
 const cellRaw = (c: Cell): string => (c.kind === "empty" ? "" : c.raw);
 
@@ -154,11 +157,15 @@ function xlsxLayout(grid: RenderedGrid): Layout {
   return { rowOf, firstCol: 2 };
 }
 
-export function toXlsx(grid: RenderedGrid, headers?: string[]): XlsxData {
+function formulaCell(f: string, fmt: RowFormat): XlsxCell {
+  return { value: f, type: "Formula", format: XLSX_FORMAT[fmt] };
+}
+
+// Shared sheet skeleton: a bold header, styled section heading rows, and one
+// labelled row per visible row whose body cells come from `cellAt`.
+function buildSheet(grid: RenderedGrid, cols: string[], cellAt: (r: RenderedRow, i: number) => XlsxCell): XlsxData {
   const head = (s: string): XlsxCell => ({ value: s, type: String, fontWeight: "bold" });
-  const cols = headers ?? weekHeaders(grid.weeks);
   const header = [head("Row"), ...cols.map(head)];
-  const layout = xlsxLayout(grid);
   const secStyles = new Map(grid.sections.map((s) => [s.name, s]));
   const sectionCell = (name: string): XlsxCell => {
     const s = secStyles.get(name);
@@ -171,9 +178,6 @@ export function toXlsx(grid: RenderedGrid, headers?: string[]): XlsxData {
       columnSpan: cols.length + 1,
     };
   };
-  // Live formulas reference weekly cell positions, so only emit them for the
-  // weekly export; monthly columns are rolled-up aggregates with no 1:1 cell.
-  const live = headers === undefined;
   const rows: XlsxCell[][] = [];
   let section: string | null = null;
   for (const r of grid.rows) {
@@ -182,19 +186,49 @@ export function toXlsx(grid: RenderedGrid, headers?: string[]): XlsxData {
       section = r.section;
       if (section) rows.push([sectionCell(section)]);
     }
-    const cells = r.values.map((v, w) => {
-      const e = live ? r.exprs[w] : null;
-      // Dates use a model-specific day serial that isn't an Excel serial, so
-      // keep those static; everything else becomes a live formula when it can.
-      if (e && r.format !== "date" && hasRef(e)) {
-        const f = toFormula(e, w, layout);
-        if (f !== null) return { value: f, type: "Formula", format: XLSX_FORMAT[r.format] } as XlsxCell;
-      }
-      return xlsxCell(v, r.format);
-    });
-    rows.push([{ value: r.name, type: String }, ...cells]);
+    rows.push([{ value: r.name, type: String }, ...cols.map((_, i) => cellAt(r, i))]);
   }
   return [header, ...rows];
+}
+
+const TOTAL_COL = "Total";
+
+// Weekly export: each cell is a live formula when its expression has a clean
+// Excel analog, else the static number. A trailing Total column folds the row
+// by its `agg` rule. Dates stay static (model day-serials aren't Excel serials).
+export function toXlsx(grid: RenderedGrid): XlsxData {
+  const layout = xlsxLayout(grid);
+  const cols = [...weekHeaders(grid.weeks), TOTAL_COL];
+  const allWeeks = Array.from({ length: grid.weeks }, (_, w) => w);
+  return buildSheet(grid, cols, (r, i) => {
+    if (i === grid.weeks) return aggCell(r, layout, allWeeks);
+    const e = r.exprs[i];
+    if (e && r.format !== "date" && hasRef(e)) {
+      const f = toFormula(e, i, layout);
+      if (f !== null) return formulaCell(f, r.format);
+    }
+    return xlsxCell(r.values[i], r.format);
+  });
+}
+
+// One aggregated cell over the contiguous week span `idxs`: a live formula when
+// the row has an Excel analog, else the statically rolled-up number. `layout`
+// may carry a `sheet` to produce a cross-sheet reference.
+function aggCell(r: RenderedRow, layout: Layout, idxs: number[]): XlsxCell {
+  const mode = aggMode(r);
+  const f = r.format === "date" ? null : aggFormula(mode, layout, r.name, idxs[0], idxs[idxs.length - 1]);
+  return f === null ? xlsxCell(aggOne(r.values, idxs, mode), r.format) : formulaCell(f, r.format);
+}
+
+// Monthly rollup as a second sheet: each cell is a live cross-sheet formula
+// (`=SUM(Weekly!B2:E2)`, etc.) aggregating that month's weeks by the row's `agg`
+// rule, so editing a weekly cell reflows the months. Pair with `toXlsx` as the
+// `Weekly` sheet in the workbook; on its own the references dangle.
+export function toXlsxMonthly(grid: RenderedGrid): XlsxData {
+  const layout: Layout = { ...xlsxLayout(grid), sheet: WEEKLY_SHEET };
+  const groups = monthGroups(grid.weeks);
+  const cols = groups.map((_, i) => `M${i + 1}`);
+  return buildSheet(grid, cols, (r, i) => aggCell(r, layout, groups[i]));
 }
 
 export function toTable(grid: RenderedGrid): string {

@@ -201,6 +201,12 @@ Cash End   {agg: last}  | = Cash Start + Cash Net
 A date row (lead value `monday`) defaults to `first`, so it reports each month's
 start date. `agg` only affects monthly export — the weekly grid is unchanged.
 
+The `.xlsx · months` download is a **two-sheet workbook**: a `Weekly` sheet (the
+full live grid) plus a `Monthly` sheet whose cells are live cross-sheet formulas
+— `agg` becomes the aggregation (`=SUM(Weekly!B2:E2)`, `=AVERAGE(...)`, or a
+single endpoint cell for `first`/`last`). Edit a weekly input and the months
+reflow. (`.csv · months` stays a static numeric rollup, since CSV has no formulas.)
+
 ## Scenarios
 
 A scenario is a named bag of **row overrides** for what-if analysis. It overlays
@@ -236,7 +242,8 @@ an input in Excel and downstream cells recompute. Each cell carries the rule
 driving it (filled-forward rules become a formula in every week they cover), so
 `= Units * Price` lands as `=(B2*B3)`, a running balance `= Bal[-1] + Flow` at
 week 2 as `=(C3+D2)`, and window forms map to ranges (`= cumulative(Rev)` at
-week 2 → `=SUM(B4:D4)`).
+week 2 → `=SUM(B4:D4)`). A trailing **Total** column folds each row by its `agg`
+rule (`=SUM(B2:G2)` by default; `last` → the final week's cell, etc.).
 
 What transcribes today:
 
@@ -247,11 +254,12 @@ What transcribes today:
 - scalar math and logic: `min`, `max`, `abs`, `sqrt`, `exp`, `sign`, `floor`,
   `ceil`, `round`, `pow`, `log`, `mod`, `clamp`, the comparisons, and
   `cond`/ternary
+- the `week` builtin → `(COLUMN()-2)`
 
 Anything without a clean Excel analog falls back to its computed number:
 projections (`grow`, `linear`, `ramp`, `hold`), distributions (`spread`,
-`front`, `mid`, `back`), seeded randomness, the `week`/`since`/`monday`
-builtins, references to hidden (`_`) rows, and `date`-formatted rows.
+`front`, `mid`, `back`), seeded randomness, the `since`/`monday` builtins,
+references to hidden (`_`) rows, and `date`-formatted rows.
 
 ## CLI
 
