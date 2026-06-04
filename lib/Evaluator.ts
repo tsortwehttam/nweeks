@@ -133,6 +133,27 @@ function projPeriodValue(name: string, args: Expr[], since: number): Result<Peri
   return ok({ value, period: start.value.period });
 }
 
+// A spread projection advances by a constant per-week step, so its weekly cells
+// form a recurrence: `mul` (geometric, grow/%-ramp) or `add` (arithmetic,
+// linear/flat-ramp; `hold` is `add 0`). Exporters chain `prev <op> k` off the
+// origin cell. Returns null when there's no clean recurrence — a `start, rate,
+// until` cap, or non-quantity args — so callers fall back to static numbers.
+export type ProjStep = { op: "mul" | "add"; k: number };
+
+export function projStep(name: string, args: Expr[]): ProjStep | null {
+  if (name === "hold") return args.length === 1 && readQty(args[0]).ok ? { op: "add", k: 0 } : null;
+  if (args.length !== 2) return null; // `until` cap breaks the plain recurrence
+  const start = readQty(args[0]);
+  const rate = readQty(args[1]);
+  if (!start.ok || !rate.ok) return null;
+  const r = qtyScalar(rate.value);
+  const stepW = weeksPer(rate.value.period ?? start.value.period ?? "mo");
+  const geom = name === "linear" ? false : name === "grow" ? true : rate.value.pct;
+  if (geom) return { op: "mul", k: (1 + r) ** (1 / stepW) };
+  const wpm = start.value.period ? weeksPer(start.value.period) : 1;
+  return { op: "add", k: r / (wpm * stepW) };
+}
+
 function isPeriodStart(w: number, wpm: number): boolean {
   const m = Math.round(w / wpm);
   for (const c of [m - 1, m, m + 1]) if (c >= 0 && Math.round(c * wpm) === w) return true;

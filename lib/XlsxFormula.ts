@@ -36,6 +36,12 @@ function cell(L: Layout, name: string, w: number): string | null {
   return qualify(L, colLetter(L.firstCol + w) + r);
 }
 
+// The A1 address of a row's week-`w` cell, for callers building formulas that
+// reference other cells (e.g. a projection chaining off the prior week).
+export function cellRef(L: Layout, name: string, w: number): string | null {
+  return cell(L, name, w);
+}
+
 function range(L: Layout, name: string, lo: number, hi: number): string | null {
   const r = L.rowOf.get(name);
   if (r === undefined) return null;

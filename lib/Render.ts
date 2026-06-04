@@ -1,9 +1,10 @@
 import type { Cell as XlsxCell, SheetData as XlsxData } from "write-excel-file/browser";
-import { periodIndex, RenderedGrid, RenderedRow } from "./Evaluator";
+import { periodIndex, projStep, RenderedGrid, RenderedRow } from "./Evaluator";
 import { AggMode, Cell, Row, RowFormat, Sheet } from "./Types";
 import { WEEKS_PER } from "./Periods";
+import { PROJECTION_FORMS } from "./Forms";
 import { fmtDate, fromSerial } from "./DateHelpers";
-import { Layout, aggFormula, hasRef, toFormula } from "./XlsxFormula";
+import { Layout, aggFormula, cellRef, hasRef, toFormula } from "./XlsxFormula";
 
 export const WEEKLY_SHEET = "Weekly";
 export const MONTHLY_SHEET = "Monthly";
@@ -200,15 +201,32 @@ export function toXlsx(grid: RenderedGrid): XlsxData {
   const layout = xlsxLayout(grid);
   const cols = [...weekHeaders(grid.weeks), TOTAL_COL];
   const allWeeks = Array.from({ length: grid.weeks }, (_, w) => w);
-  return buildSheet(grid, cols, (r, i) => {
-    if (i === grid.weeks) return aggCell(r, layout, allWeeks);
-    const e = r.exprs[i];
-    if (e && r.format !== "date" && hasRef(e)) {
-      const f = toFormula(e, i, layout);
-      if (f !== null) return formulaCell(f, r.format);
-    }
-    return xlsxCell(r.values[i], r.format);
-  });
+  return buildSheet(grid, cols, (r, i) => (i === grid.weeks ? aggCell(r, layout, allWeeks) : weekCell(r, i, layout)));
+}
+
+// A spread projection filled forward keeps the same Expr object across its span,
+// so when week w-1 runs the same rule it's a continuation: chain off the prior
+// cell as a live recurrence (`=B2*g` / `=B2+d`). The span's first week falls
+// through to its static value, anchoring the chain at the right level.
+function projChain(r: RenderedRow, w: number, layout: Layout): XlsxCell | null {
+  const e = r.exprs[w];
+  if (!e || w === 0 || r.exprs[w - 1] !== e || e.kind !== "call" || !PROJECTION_FORMS.has(e.name)) return null;
+  const step = projStep(e.name, e.args);
+  const prev = cellRef(layout, r.name, w - 1);
+  if (!step || prev === null || r.format === "date") return null;
+  const body = step.op === "mul" ? `(${prev}*${step.k})` : step.k === 0 ? prev : `(${prev}+${step.k})`;
+  return formulaCell(body, r.format);
+}
+
+function weekCell(r: RenderedRow, w: number, layout: Layout): XlsxCell {
+  const chained = projChain(r, w, layout);
+  if (chained !== null) return chained;
+  const e = r.exprs[w];
+  if (e && r.format !== "date" && hasRef(e)) {
+    const f = toFormula(e, w, layout);
+    if (f !== null) return formulaCell(f, r.format);
+  }
+  return xlsxCell(r.values[w], r.format);
 }
 
 // One aggregated cell over the contiguous week span `idxs`: a live formula when

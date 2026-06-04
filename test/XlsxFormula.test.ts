@@ -67,8 +67,17 @@ assert.equal(formulaAt("P | 2\nX | = P > 3 ? 10 : 20", "X", 0), "IF((((B2)>(3))*
 assert.equal(formulaAt("_H | 7\nX | = _H * 2", "X", 0), null);
 assert.equal(valueAt("_H | 7\nX | = _H * 2", "X", 0), 14);
 
-// untranslatable forms (projections) fall back to the computed number
-assert.equal(formulaAt("X | = grow(100, +10%/wk)", "X", 1), null);
+// spread projections chain off the prior week as a live recurrence; the span's
+// first week stays a static anchor (per-week factor for /wk cadence is clean)
+assert.equal(formulaAt("X | = grow(100, +10%/wk)", "X", 0), null); // anchor
+assert.equal(valueAt("X | = grow(100, +10%/wk)", "X", 0), 100);
+assert.equal(formulaAt("X | = grow(100, +10%/wk)", "X", 1), "(B2*1.1)");
+assert.equal(formulaAt("X | = grow(100, +10%/wk)", "X", 3), "(D2*1.1)");
+assert.equal(formulaAt("X | = linear(0, 2/wk)", "X", 1), "(B2+2)");
+assert.equal(formulaAt("X | = hold(5)", "X", 2), "C2");
+
+// the until-capped form has no clean recurrence, so it stays a static number
+assert.equal(formulaAt("X | = grow(100, +10%/wk, 3wk)", "X", 1), null);
 
 // `week` builtin maps to the column offset from week 0
 assert.equal(formulaAt("X | = week * 2", "X", 0), "((COLUMN()-2)*2)");

@@ -255,11 +255,16 @@ What transcribes today:
   `ceil`, `round`, `pow`, `log`, `mod`, `clamp`, the comparisons, and
   `cond`/ternary
 - the `week` builtin → `(COLUMN()-2)`
+- spread projections as a **live recurrence** off the prior week: `grow`/`%`-rate
+  `ramp` become `=(B2*g)` (per-week factor), `linear`/flat `ramp` become
+  `=(B2+d)`, and `hold` becomes `=B2`. The span's first week stays a plain
+  number, so editing that anchor reflows the whole projection in Excel.
 
-Anything without a clean Excel analog falls back to its computed number:
-projections (`grow`, `linear`, `ramp`, `hold`), distributions (`spread`,
-`front`, `mid`, `back`), seeded randomness, the `since`/`monday` builtins,
-references to hidden (`_`) rows, and `date`-formatted rows.
+Anything without a clean Excel analog falls back to its computed number: an
+`until`-capped projection (`grow(…, 20mo)`) and lump distributions (`front`,
+`mid`, `back`) — which spike one week per period rather than recurring —
+seeded randomness, the `since`/`monday` builtins, references to hidden (`_`)
+rows, and `date`-formatted rows.
 
 ## CLI
 
