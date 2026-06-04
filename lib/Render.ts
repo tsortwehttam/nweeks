@@ -135,7 +135,6 @@ function xlsxCell(v: number, fmt: RowFormat): XlsxCell {
   return { value: v, type: Number, format: XLSX_FORMAT[fmt] };
 }
 
-<<<<<<< HEAD
 // Map each visible row to its emitted Excel row, mirroring the layout below
 // (section headers occupy a line, hidden rows are skipped). Week 0 is column B
 // since column A holds row labels.
@@ -155,15 +154,11 @@ function xlsxLayout(grid: RenderedGrid): Layout {
   return { rowOf, firstCol: 2 };
 }
 
-export function toXlsx(grid: RenderedGrid): XlsxData {
-  const head = (s: string): XlsxCell => ({ value: s, type: String, fontWeight: "bold" });
-  const header = [head("Row"), ...weekHeaders(grid.weeks).map(head)];
-  const layout = xlsxLayout(grid);
-=======
 export function toXlsx(grid: RenderedGrid, headers?: string[]): XlsxData {
   const head = (s: string): XlsxCell => ({ value: s, type: String, fontWeight: "bold" });
   const cols = headers ?? weekHeaders(grid.weeks);
   const header = [head("Row"), ...cols.map(head)];
+  const layout = xlsxLayout(grid);
   const secStyles = new Map(grid.sections.map((s) => [s.name, s]));
   const sectionCell = (name: string): XlsxCell => {
     const s = secStyles.get(name);
@@ -176,7 +171,9 @@ export function toXlsx(grid: RenderedGrid, headers?: string[]): XlsxData {
       columnSpan: cols.length + 1,
     };
   };
->>>>>>> 92c127f (wip)
+  // Live formulas reference weekly cell positions, so only emit them for the
+  // weekly export; monthly columns are rolled-up aggregates with no 1:1 cell.
+  const live = headers === undefined;
   const rows: XlsxCell[][] = [];
   let section: string | null = null;
   for (const r of grid.rows) {
@@ -186,7 +183,7 @@ export function toXlsx(grid: RenderedGrid, headers?: string[]): XlsxData {
       if (section) rows.push([sectionCell(section)]);
     }
     const cells = r.values.map((v, w) => {
-      const e = r.exprs[w];
+      const e = live ? r.exprs[w] : null;
       // Dates use a model-specific day serial that isn't an Excel serial, so
       // keep those static; everything else becomes a live formula when it can.
       if (e && r.format !== "date" && hasRef(e)) {

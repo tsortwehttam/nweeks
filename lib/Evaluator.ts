@@ -460,11 +460,7 @@ export function renderGrid(sheet: Sheet, weeks: number, scenario: string | null,
     }
     const style = resolveStyle(env, row.style, values);
     if (!style.ok) return err(`in row '${row.name}' style: ${style.error}`);
-<<<<<<< HEAD
-    rows.push({ name: row.name, section: row.section, note: row.note, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, exprs, style: style.value });
-=======
-    rows.push({ name: row.name, section: row.section, note: row.note, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, style: style.value, agg: row.agg });
->>>>>>> 92c127f (wip)
+    rows.push({ name: row.name, section: row.section, note: row.note, format: row.format, chart: row.chart, hidden: row.name.startsWith("_"), values, kinds, exprs, style: style.value, agg: row.agg });
   }
   const sections: SectionStyle[] = [];
   for (const s of sh.sections) {
